@@ -66,12 +66,14 @@ L'accès est **libre sur le réseau local** : tout appareil connecté au même r
 
 Le reste est limité : seules les actions listées dans `server/actions.js` (plus « lancer League ») sont possibles, ce n'est pas un proxy ouvert vers le client ; arrêter LoLPick, recharger ou modifier le pare-feu n'est possible que depuis le PC lui-même.
 
+Un site web ouvert dans un navigateur (sur le PC ou le téléphone) ne peut pas piloter LoLPick à ta place : les actions venant d'une autre page que celles de LoLPick sont refusées (en-tête `Origin`), et seuls les noms d'hôte locaux sont acceptés (adresse IP, `localhost`, `*.local`, nom du PC), ce qui bloque le « DNS rebinding ».
+
 Configuration et journal dans `%LOCALAPPDATA%\LoLPick` :
 
 | Fichier / clé | Rôle |
 | --- | --- |
 | `config.json` → `port` | port HTTP (8787 ; si occupé, LoLPick prend le suivant) |
-| `lolpick.log` | journal de la dernière session |
+| `lolpick.log`, `lolpick.prev.log` | journal de la session en cours et de la précédente (actions du téléphone avec leur résultat, erreurs) |
 | `bin\` | fenêtre native (`lolpick-window.exe`) et icône, extraites de l'exe |
 | `webview2\`, `window\` | données de la fenêtre (WebView2 / navigateur de secours) |
 | `tray.ps1`, `firewall-fix.ps1` | scripts PowerShell de l'icône de notification et de la correction du pare-feu (réécrits à chaque usage) |

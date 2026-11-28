@@ -271,7 +271,8 @@ $ni.Dispose()
 
 // Le script est écrit dans le dossier de données puis lancé avec -File (UTF-8 avec BOM pour
 // PowerShell 5.1) : plus lisible et moins suspect pour les antivirus qu'un -EncodedCommand.
-export function startTray({ iconPath, scriptDir, onCommand, log = () => {} }) {
+// onExit : appelé si l'icône disparaît sans qu'on l'ait demandé (PowerShell planté, tué…).
+export function startTray({ iconPath, scriptDir, onCommand, onExit = () => {}, log = () => {} }) {
   const scriptPath = path.join(scriptDir, 'tray.ps1');
   fs.writeFileSync(scriptPath, '﻿' + SCRIPT.trim() + '\r\n', 'utf8');
   const child = spawn(
@@ -279,15 +280,17 @@ export function startTray({ iconPath, scriptDir, onCommand, log = () => {} }) {
     ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptPath],
     { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, LOLPICK_ICON: iconPath } },
   );
-  const tray = { alive: true, ready: false };
-  child.on('error', (e) => {
+  const tray = { alive: true, ready: false, stopping: false };
+  let ended = false;
+  const end = (why) => {
+    if (ended) return;
+    ended = true;
     tray.alive = false;
-    log(`[tray] impossible de lancer PowerShell : ${e.message}`);
-  });
-  child.on('exit', (code) => {
-    tray.alive = false;
-    log(`[tray] icône fermée (code ${code})`);
-  });
+    log(`[tray] icône fermée (${why})`);
+    if (!tray.stopping) onExit(why);
+  };
+  child.on('error', (e) => end(`PowerShell impossible à lancer : ${e.message}`));
+  child.on('exit', (code) => end(`code ${code}`));
   child.stdin.on('error', () => {});
   readline.createInterface({ input: child.stdout }).on('line', (line) => {
     const cmd = line.trim();
@@ -311,6 +314,7 @@ export function startTray({ iconPath, scriptDir, onCommand, log = () => {} }) {
   tray.balloon = (title, text) => write('balloon', title, text);
   tray.command = (cmd) => write(cmd); // ex. 'menu' : ouvre le menu (tests)
   tray.stop = () => {
+    tray.stopping = true;
     write('exit');
     try {
       child.stdin.end();

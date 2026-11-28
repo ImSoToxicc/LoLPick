@@ -110,6 +110,29 @@ function isLocal(req) {
   return a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
 }
 
+// Accès libre sur le réseau local, mais pas depuis n'importe quelle page web :
+// - Host : seulement une adresse IP, localhost, un nom en .local ou le nom du PC. Bloque le
+//   « DNS rebinding » (un site dont le nom pointe soudain vers 127.0.0.1 ou l'IP du PC).
+// - Origin : une requête envoyée par une autre page (site malveillant ouvert sur le PC ou le
+//   téléphone) est refusée ; les pages de LoLPick sont de même origine.
+const PC_NAME = os.hostname().toLowerCase();
+function hostAllowed(req) {
+  const host = String(req.headers.host || '').toLowerCase().replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+  if (!host) return true; // client HTTP/1.0 sans Host (outils)
+  return (
+    /^[\d.]+$/.test(host) || host.includes(':') || host === 'localhost' || host.endsWith('.local') || host === PC_NAME || host === `${PC_NAME}.lan`
+  );
+}
+function originAllowed(req) {
+  const origin = req.headers.origin;
+  if (!origin || origin === 'null') return !origin; // « null » : page locale / sandbox → refus
+  try {
+    return new URL(origin).host.toLowerCase() === String(req.headers.host || '').toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
 function lanAddresses() {
   const out = [];
   for (const [name, list] of Object.entries(os.networkInterfaces())) {
@@ -154,7 +177,8 @@ function probeExisting(p) {
   });
 }
 
-const pcUrl = () => `http://localhost:${port}/pc.html`;
+// 127.0.0.1 plutôt que localhost : localhost peut d'abord tenter ::1 (IPv6), où LoLPick n'écoute pas.
+const pcUrl = () => `http://127.0.0.1:${port}/pc.html`;
 
 // --- Fenêtre PC -----------------------------------------------------------------------
 // De préférence la fenêtre sans cadre (native/window, WebView2) embarquée dans l'exe ;
@@ -230,8 +254,19 @@ function closeHostWindow() {
 }
 
 // (pas de top-level await : le bundle de l'exe est en CommonJS)
-probeExisting(port).then((running) => {
-  if (APP_MODE && running) {
+// Instance unique : LoLPick a pu prendre un port voisin si 8787 était occupé.
+async function findRunning() {
+  if (!APP_MODE) return false;
+  for (let p = config.port; p < config.port + 11; p++) {
+    if (await probeExisting(p)) {
+      port = p;
+      return true;
+    }
+  }
+  return false;
+}
+findRunning().then((running) => {
+  if (running) {
     // LoLPick tourne déjà : on lui demande de montrer sa fenêtre.
     log('[app] déjà lancé, affichage de la fenêtre existante');
     const req = http.request({ host: '127.0.0.1', port, path: '/api/show', method: 'POST', timeout: 1500 }, () => process.exit(0));
@@ -244,7 +279,15 @@ probeExisting(port).then((running) => {
 });
 
 function start() {
-  if (APP_MODE) logStream = fs.createWriteStream(LOG_FILE, { flags: 'w' });
+  if (APP_MODE) {
+    // La session précédente est gardée (lolpick.prev.log), utile après un plantage.
+    try {
+      fs.renameSync(LOG_FILE, path.join(DATA_DIR, 'lolpick.prev.log'));
+    } catch {
+      /* pas de journal précédent */
+    }
+    logStream = fs.createWriteStream(LOG_FILE, { flags: 'w' });
+  }
   const lcu = MOCK ? new MockLcu({ log }) : new LcuClient({ log });
   const store = new StateStore(lcu, { log });
   lcu.start();
@@ -258,9 +301,15 @@ function start() {
     store.setApp({ launching: false });
   });
   function doLaunch() {
-    if (lcu.connected) return;
+    if (lcu.connected || store.app.launching) return;
     if (MOCK) lcu.launch();
-    else launchLeague();
+    else {
+      try {
+        launchLeague();
+      } catch (e) {
+        throw new HttpError(400, e.message);
+      }
+    }
     log('[app] lancement de League of Legends');
     store.setApp({ launching: true });
     clearTimeout(launchTimer);
@@ -284,7 +333,8 @@ function start() {
   // --- Assets du client (icônes champions / sorts) via proxy en cache -----------------
   const assetCache = new Map();
   async function serveAsset(req, res, urlPath) {
-    if (!/^\/lol-game-data\/assets\/[\w\-./%]+$/.test(urlPath) || urlPath.includes('..')) return send(res, 400, 'chemin invalide');
+    // Pas de « % » : aucun encodage ne peut contourner le filtre (« ..%2f »).
+    if (!/^\/lol-game-data\/assets\/[\w\-./]+$/.test(urlPath) || urlPath.includes('..')) return send(res, 400, 'chemin invalide');
     let hit = assetCache.get(urlPath);
     if (!hit) {
       const r = await lcu.request('GET', urlPath, undefined, { raw: true });
@@ -390,8 +440,11 @@ function start() {
   }
 
   // --- Icône de la zone de notification (mode application) --------------------------------
-  const tray = APP_MODE
-    ? startTray({
+  // Relancée automatiquement (3 fois max) si PowerShell disparaît sans qu'on l'ait demandé :
+  // sans icône, fermer la fenêtre arrêterait LoLPick.
+  let trayRestarts = 0;
+  const createTray = () =>
+    startTray({
         // Un vrai fichier .ico (extrait de l'exe) : sert aussi d'icône aux notifications.
         iconPath: windowHost()?.icon || (IS_SEA ? process.execPath : path.join(ROOT, 'assets', 'icon.ico')),
         scriptDir: DATA_DIR,
@@ -401,8 +454,16 @@ function start() {
           else if (cmd === 'reload') restartApp();
           else if (cmd === 'quit') quitApp();
         },
-      })
-    : null;
+        onExit: () => {
+          if (trayRestarts++ >= 3) return;
+          log("[tray] relance de l'icône");
+          setTimeout(() => {
+            tray = createTray();
+            updateTip(store.snapshot());
+          }, 2000);
+        },
+      });
+  let tray = APP_MODE ? createTray() : null;
   const updateTip = (s) => {
     const lol = s.connected ? 'League connecté' : s.app?.launching ? 'lancement de League…' : 'League non lancé';
     const phones = s.app?.phones ? ` · ${s.app.phones} tél.` : '';
@@ -415,6 +476,12 @@ function start() {
   async function handle(req, res) {
     const url = new URL(req.url, 'http://x');
     const p = url.pathname;
+
+    if (!hostAllowed(req)) return send(res, 421, 'Nom d’hôte non autorisé');
+    if (req.method !== 'GET' && req.method !== 'HEAD' && !originAllowed(req)) {
+      log(`[http] requête refusée : origine ${req.headers.origin} sur ${p}`);
+      return send(res, 403, { error: 'origine non autorisée' });
+    }
 
     // Anciens liens d'appairage (?k=…) : l'accès est libre sur le réseau local, on nettoie l'URL.
     if (url.searchParams.has('k') && req.method === 'GET') {
@@ -456,6 +523,7 @@ function start() {
         pcSeen = true;
         refreshFirewall();
       }
+      res.on('error', () => clients.delete(res)); // écriture vers un client tout juste parti
       clients.set(res, { pc, local: isLocal(req) });
       onClientsChanged();
       res.write(`retry: 1500\nevent: state\ndata: ${JSON.stringify(store.snapshot())}\n\n`);
@@ -475,6 +543,7 @@ function start() {
       }
       // Chaque action est journalisée avec son résultat (diagnostic des soucis côté téléphone).
       const { type, ...params } = body || {};
+      if (!lcu.connected) throw new HttpError(503, "League n'est pas lancé (ou pas encore connecté)");
       const t0 = Date.now();
       const who = isLocal(req) ? 'PC' : req.socket.remoteAddress?.replace('::ffff:', '');
       try {

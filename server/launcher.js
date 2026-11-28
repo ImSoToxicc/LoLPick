@@ -6,14 +6,19 @@ import { REG, EXPLORER, findRiotClient } from './winpaths.js';
 
 export { findRiotClient };
 
+// Lance un programme indépendant. Sans gestionnaire « error », un exécutable introuvable ou
+// bloqué (antivirus) ferait planter LoLPick.
+function detachedSpawn(exe, args, opts = {}) {
+  const child = spawn(exe, args, { detached: true, stdio: 'ignore', ...opts });
+  child.on('error', (e) => console.error(`lancement impossible (${path.basename(exe)}) : ${e.message}`));
+  child.unref();
+  return child;
+}
+
 export function launchLeague() {
   const exe = findRiotClient();
   if (!exe) throw new Error('Riot Client introuvable sur ce PC');
-  spawn(exe, ['--launch-product=league_of_legends', '--launch-patchline=live'], {
-    detached: true,
-    stdio: 'ignore',
-    cwd: path.dirname(exe),
-  }).unref();
+  detachedSpawn(exe, ['--launch-product=league_of_legends', '--launch-patchline=live'], { cwd: path.dirname(exe) });
 }
 
 // Chemin déclaré dans le registre (App Paths) pour un exécutable, utilisateur puis machine.
@@ -72,7 +77,7 @@ export function openHostWindow(hostExe, url, { dataDir, icon }) {
 export function openAppWindow(url, profileDir) {
   const browser = findAppBrowser();
   if (browser) {
-    spawn(
+    detachedSpawn(
       browser,
       [
         `--app=${url}`,
@@ -83,10 +88,9 @@ export function openAppWindow(url, profileDir) {
         '--disable-sync',
         '--disable-features=Translate,msEdgeSidebarV2,msEdgeFRE',
       ],
-      { detached: true, stdio: 'ignore' },
-    ).unref();
+    );
     return true;
   }
-  spawn(EXPLORER, [url], { detached: true, stdio: 'ignore' }).unref();
+  detachedSpawn(EXPLORER, [url]);
   return false;
 }

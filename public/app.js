@@ -350,6 +350,19 @@ const cs = {
 const PHASE_LABEL = { PLANNING: 'Déclaration', BAN_PICK: 'Bans & choix', FINALIZATION: 'Finalisation', GAME_STARTING: 'Lancement' };
 const norm = (t) => (t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
+// État local d'une champ select (préparations, survols envoyés…). Remis à zéro à chaque
+// nouvelle champ select : les numéros d'action recommencent à 1 et le gameId peut rester à 0,
+// donc ceux d'une champ select précédente (dodge) ne doivent pas être réutilisés.
+function resetChampSelect() {
+  cs.planned = { ban: 0, pick: 0 };
+  cs.autoHovered.clear();
+  cs.pending = null;
+  cs.lastTurnKey = null;
+  cs.query = '';
+  const input = $('#csSearch');
+  if (input) input.value = '';
+}
+
 function csDerive(s) {
   const se = s.session;
   const flat = se.actions.flat();
@@ -450,12 +463,7 @@ screens.cs = {
     const d = csDerive(s);
     if (d.se.gameId !== cs.gameId) {
       cs.gameId = d.se.gameId;
-      cs.planned = { ban: 0, pick: 0 };
-      cs.autoHovered.clear();
-      cs.pending = null;
-      cs.query = '';
-      const input = $('#csSearch');
-      if (input) input.value = '';
+      resetChampSelect();
     }
     this.d = d;
     const mine = d.myCell?.championId || (d.myPick?.completed ? d.myPick.championId : 0);
@@ -471,7 +479,9 @@ screens.cs = {
     if (d.myCurrent && !d.myCurrent.championId && !cs.autoHovered.has(d.myCurrent.id)) {
       cs.autoHovered.add(d.myCurrent.id);
       const planned = cs.planned[d.myCurrent.type];
-      if (planned && isAvailable(planned, d.myCurrent.type, d, s)) quiet(act('hover', { actionId: d.myCurrent.id, championId: planned }));
+      const why = planned && unavailableReason(planned, d.myCurrent.type, d, s);
+      if (planned && !why) quiet(act('hover', { actionId: d.myCurrent.id, championId: planned }));
+      else if (planned) toast(`${champName(planned)} ${why} : choisis un autre champion`, 'error');
     }
 
     // En-tête
@@ -818,8 +828,10 @@ setInterval(() => screens[current]?.tick?.(), 250);
 // ---------------------------------------------------------------------------------------
 // Connexion au serveur
 // ---------------------------------------------------------------------------------------
+let staticLoading = null;
 async function loadStatic(version) {
-  if (STATIC.version === version) return;
+  if (STATIC.version === version || staticLoading === version) return;
+  staticLoading = version;
   try {
     const r = await fetch('/api/static');
     if (!r.ok) return;
@@ -837,6 +849,8 @@ async function loadStatic(version) {
     }
   } catch {
     /* réessayé à la prochaine mise à jour */
+  } finally {
+    staticLoading = null;
   }
 }
 
@@ -852,7 +866,9 @@ async function connect() {
   es?.close();
   es = new EventSource('/api/events');
   es.addEventListener('state', (e) => {
+    const prevPhase = S?.phase;
     S = JSON.parse(e.data);
+    if (S.phase === 'ChampSelect' && prevPhase !== 'ChampSelect') resetChampSelect();
     receivedAt = performance.now();
     link = 'ok';
     if (S.staticVersion !== STATIC.version) loadStatic(S.staticVersion);

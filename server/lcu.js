@@ -68,8 +68,10 @@ export class LcuClient extends EventEmitter {
       const creds = this._readLockfile(dir);
       if (creds) return creds;
     }
-    // PowerShell coûte ~0,5 s : on limite sa fréquence quand le client est fermé.
-    if (Date.now() - this.lastPsLookup < 10000) return null;
+    // PowerShell coûte ~0,5 s de CPU : quand le dossier de League est connu, son lockfile suffit
+    // et la recherche par processus n'est qu'un filet (1 fois par minute) ; sinon toutes les 10 s.
+    const knownInstall = dirs.some((d) => fs.existsSync(path.join(d, 'LeagueClient.exe')));
+    if (Date.now() - this.lastPsLookup < (knownInstall ? 60000 : 10000)) return null;
     this.lastPsLookup = Date.now();
     return this._fromProcess();
   }

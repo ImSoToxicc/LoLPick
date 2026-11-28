@@ -54,6 +54,7 @@ export class StateStore extends EventEmitter {
 
     lcu.on('connect', () => this._onConnect());
     lcu.on('disconnect', () => {
+      this.lastPhase = null;
       this.s = { ...blank(), staticVersion: this.s.staticVersion };
       this._changed();
     });
@@ -126,77 +127,89 @@ export class StateStore extends EventEmitter {
     this._changed();
   }
 
+  // Chaque lecture d'une ressource reçoit un numéro ; seule la plus récente a le droit d'écrire.
+  // (Deux lectures concurrentes de la session pouvaient se croiser : la plus ancienne arrivait
+  // après la plus récente et réaffichait un état périmé, ex. un survol annulé.)
   async _fetch(name) {
     if (!this.lcu.connected) return;
+    this.seq ||= {};
+    const mySeq = (this.seq[name] = (this.seq[name] || 0) + 1);
+    const result = await this._read(name);
+    if (result === undefined || this.seq[name] !== mySeq || !this.lcu.connected) return;
+    for (const [key, value] of result) this._set(key, value);
+    if (name === 'phase') this._afterPhase(result[0][1]);
+  }
+
+  _afterPhase(phase) {
+    if (phase === this.lastPhase) return;
+    this.lastPhase = phase;
+    this.refresh(...(PHASE_RESOURCES[phase] || []));
+    if (phase !== 'ChampSelect') this.refresh('session');
+    if (phase !== 'Matchmaking' && phase !== 'ReadyCheck') this.refresh('search');
+  }
+
+  // Lit une ressource et renvoie les [clé, valeur] à appliquer (undefined : rien à faire).
+  async _read(name) {
     switch (name) {
-      case 'phase': {
-        const phase = (await this._get('/lol-gameflow/v1/gameflow-phase')) || 'None';
-        if (phase !== this.s.phase) {
-          this._set('phase', phase);
-          this.refresh(...(PHASE_RESOURCES[phase] || []));
-          if (phase !== 'ChampSelect') this.refresh('session');
-          if (phase !== 'Matchmaking' && phase !== 'ReadyCheck') this.refresh('search');
-        }
-        break;
-      }
+      case 'phase':
+        return [['phase', (await this._get('/lol-gameflow/v1/gameflow-phase')) || 'None']];
       case 'me': {
         const me = await this._get('/lol-summoner/v1/current-summoner');
-        this._set(
-          'me',
-          me && {
-            summonerId: me.summonerId,
-            puuid: me.puuid,
-            gameName: me.gameName || me.displayName,
-            tagLine: me.tagLine,
-            profileIconId: me.profileIconId,
-            level: me.summonerLevel,
-          },
-        );
-        break;
+        return [
+          [
+            'me',
+            me && {
+              summonerId: me.summonerId,
+              puuid: me.puuid,
+              gameName: me.gameName || me.displayName,
+              tagLine: me.tagLine,
+              profileIconId: me.profileIconId,
+              level: me.summonerLevel,
+            },
+          ],
+        ];
       }
       case 'lobby':
-        this._set('lobby', this._trimLobby(await this._get('/lol-lobby/v2/lobby')));
-        break;
+        return [['lobby', this._trimLobby(await this._get('/lol-lobby/v2/lobby'))]];
       case 'search': {
         const s = await this._get('/lol-matchmaking/v1/search');
-        this._set(
-          'search',
-          s && {
-            searchState: s.searchState,
-            timeInQueue: s.timeInQueue,
-            estimatedQueueTime: s.estimatedQueueTime,
-            errors: (s.errors || []).map((e) => ({
-              type: e.errorType,
-              message: e.message,
-              penaltyTimeRemaining: e.penaltyTimeRemaining,
-            })),
-            lowPriority: s.lowPriorityData?.penaltyTime ? s.lowPriorityData : null,
-            readyCheck: s.readyCheck && {
-              state: s.readyCheck.state,
-              playerResponse: s.readyCheck.playerResponse,
-              timer: s.readyCheck.timer,
-              declinerIds: s.readyCheck.declinerIds,
+        return [
+          [
+            'search',
+            s && {
+              searchState: s.searchState,
+              timeInQueue: s.timeInQueue,
+              estimatedQueueTime: s.estimatedQueueTime,
+              errors: (s.errors || []).map((e) => ({
+                type: e.errorType,
+                message: e.message,
+                penaltyTimeRemaining: e.penaltyTimeRemaining,
+              })),
+              lowPriority: s.lowPriorityData?.penaltyTime ? s.lowPriorityData : null,
+              readyCheck: s.readyCheck && {
+                state: s.readyCheck.state,
+                playerResponse: s.readyCheck.playerResponse,
+                timer: s.readyCheck.timer,
+                declinerIds: s.readyCheck.declinerIds,
+              },
             },
-          },
-        );
-        break;
+          ],
+        ];
       }
       case 'session':
-        this._set('session', this._trimSession(await this._get('/lol-champ-select/v1/session')));
-        break;
+        return [['session', this._trimSession(await this._get('/lol-champ-select/v1/session'))]];
       case 'pickable':
-        this._set('pickable', (await this._get('/lol-champ-select/v1/pickable-champion-ids')) || []);
-        break;
+        return [['pickable', (await this._get('/lol-champ-select/v1/pickable-champion-ids')) || []]];
       case 'bannable':
-        this._set('bannable', (await this._get('/lol-champ-select/v1/bannable-champion-ids')) || []);
-        break;
+        return [['bannable', (await this._get('/lol-champ-select/v1/bannable-champion-ids')) || []]];
       case 'gameflow': {
         const g = await this._get('/lol-gameflow/v1/session');
         const q = g?.gameData?.queue;
         const mine = (g?.gameData?.playerChampionSelections || []).find((p) => this.s.me && p.puuid === this.s.me.puuid);
-        this._set('gameflow', g && { queueId: q?.id, gameMode: q?.gameMode || g.map?.gameMode, mapId: g.map?.id, myChampionId: mine?.championId || 0 });
-        break;
+        return [['gameflow', g && { queueId: q?.id, gameMode: q?.gameMode || g.map?.gameMode, mapId: g.map?.id, myChampionId: mine?.championId || 0 }]];
       }
+      default:
+        return undefined;
     }
   }
 
