@@ -29,6 +29,12 @@ public static class LpNative {
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr value);
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+    [DllImport("shell32.dll")] static extern int SetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] string id);
+    // Identité d'application Windows : les notifications sont attribuées à « LoLPick »
+    // (nom et icône déclarés dans HKCU\Software\Classes\AppUserModelId\LoLPick) et non à PowerShell.
+    public static void AppId(string id) {
+        try { SetCurrentProcessExplicitAppUserModelID(id); } catch { }
+    }
     public static void Dpi() {
         try { if (!SetProcessDpiAwarenessContext(new IntPtr(-4))) SetProcessDPIAware(); }
         catch { try { SetProcessDPIAware(); } catch { } }
@@ -130,6 +136,34 @@ public class LpRenderer : ToolStripProfessionalRenderer {
 }
 '@
 [LpNative]::Dpi()
+
+# Nom et icône des notifications : déclarés pour l'identifiant « LoLPick » (clé utilisateur,
+# réécrite à chaque lancement pour suivre l'emplacement de l'icône), puis attribués à ce processus.
+try {
+  $aumid = 'HKCU:\Software\Classes\AppUserModelId\LoLPick'
+  if (-not (Test-Path $aumid)) { New-Item -Path $aumid -Force | Out-Null }
+  Set-ItemProperty -Path $aumid -Name DisplayName -Value 'LoLPick'
+  if ($env:LOLPICK_ICON -like '*.ico') { Set-ItemProperty -Path $aumid -Name IconUri -Value $env:LOLPICK_ICON }
+  Set-ItemProperty -Path $aumid -Name IconBackgroundColor -Value 'FF070B14'
+} catch { }
+[LpNative]::AppId('LoLPick')
+
+# Notification Windows moderne au nom de « LoLPick » (identité déclarée ci-dessus) ; à défaut,
+# bulle classique de l'icône.
+function Show-Notification($title, $text) {
+  try {
+    [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+    [void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
+    $t = [Security.SecurityElement]::Escape($title)
+    $b = [Security.SecurityElement]::Escape($text)
+    $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
+    $xml.LoadXml("<toast><visual><binding template='ToastGeneric'><text>$t</text><text>$b</text></binding></visual></toast>")
+    $toast = New-Object Windows.UI.Notifications.ToastNotification $xml
+    [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('LoLPick').Show($toast)
+  } catch {
+    $ni.ShowBalloonTip(5000, $title, $text, [System.Windows.Forms.ToolTipIcon]::None)
+  }
+}
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
 $ni = New-Object System.Windows.Forms.NotifyIcon
@@ -222,7 +256,7 @@ $timer.add_Tick({
         if ($t.Length -gt 63) { $t = $t.Substring(0, 63) }
         $ni.Text = $t
       }
-      'balloon' { $ni.ShowBalloonTip(5000, $p[1], $p[2], [System.Windows.Forms.ToolTipIcon]::None) }
+      'balloon' { Show-Notification $p[1] $p[2] }
       'exit' { $timer.Stop(); $ni.Visible = $false; [System.Windows.Forms.Application]::Exit(); return }
       'menu' { $menu.Show([System.Windows.Forms.Cursor]::Position) }
     }

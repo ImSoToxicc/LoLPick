@@ -392,7 +392,8 @@ function start() {
   // --- Icône de la zone de notification (mode application) --------------------------------
   const tray = APP_MODE
     ? startTray({
-        iconPath: IS_SEA ? process.execPath : path.join(ROOT, 'assets', 'icon.ico'),
+        // Un vrai fichier .ico (extrait de l'exe) : sert aussi d'icône aux notifications.
+        iconPath: windowHost()?.icon || (IS_SEA ? process.execPath : path.join(ROOT, 'assets', 'icon.ico')),
         scriptDir: DATA_DIR,
         log,
         onCommand: (cmd) => {

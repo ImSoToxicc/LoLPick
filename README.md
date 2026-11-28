@@ -75,6 +75,7 @@ Configuration et journal dans `%LOCALAPPDATA%\LoLPick` :
 | `bin\` | fenêtre native (`lolpick-window.exe`) et icône, extraites de l'exe |
 | `webview2\`, `window\` | données de la fenêtre (WebView2 / navigateur de secours) |
 | `tray.ps1`, `firewall-fix.ps1` | scripts PowerShell de l'icône de notification et de la correction du pare-feu (réécrits à chaque usage) |
+| Registre : `HKCU\Software\Classes\AppUserModelId\LoLPick` | nom et icône des notifications Windows de LoLPick (sinon elles s'afficheraient au nom de « Windows PowerShell ») |
 
 ## Si le téléphone n'arrive pas à se connecter
 
