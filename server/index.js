@@ -11,7 +11,7 @@ import { LcuClient } from './lcu.js';
 import { MockLcu } from './mock.js';
 import { StateStore } from './state.js';
 import { runAction, HttpError } from './actions.js';
-import { findRiotClient, launchLeague, openAppWindow } from './launcher.js';
+import { findRiotClient, launchLeague, openAppWindow, openHostWindow } from './launcher.js';
 import { startTray } from './tray.js';
 import { checkFirewall, fixFirewall } from './firewall.js';
 import { startMdns, MDNS_NAME } from './mdns.js';
@@ -155,8 +155,79 @@ function probeExisting(p) {
 }
 
 const pcUrl = () => `http://localhost:${port}/pc.html`;
+
+// --- Fenêtre PC -----------------------------------------------------------------------
+// De préférence la fenêtre sans cadre (native/window, WebView2) embarquée dans l'exe ;
+// sinon (WebView2 absent, hôte introuvable) le navigateur en mode application.
+const BIN_DIR = path.join(DATA_DIR, 'bin');
+
+// Extrait un fichier embarqué dans l'exe vers le dossier de données, s'il a changé.
+function extractAsset(name, dest) {
+  const data = Buffer.from(sea.getAsset(name));
+  try {
+    if (fs.readFileSync(dest).equals(data)) return dest;
+  } catch {
+    /* absent */
+  }
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.writeFileSync(dest, data);
+  return dest;
+}
+
+function windowHost() {
+  try {
+    if (IS_SEA) {
+      return {
+        exe: extractAsset('bin/lolpick-window.exe', path.join(BIN_DIR, 'lolpick-window.exe')),
+        icon: extractAsset('bin/icon.ico', path.join(BIN_DIR, 'icon.ico')),
+      };
+    }
+    const exe = path.join(ROOT, 'native', 'window', 'target', 'release', 'lolpick-window.exe');
+    return fs.existsSync(exe) ? { exe, icon: path.join(ROOT, 'assets', 'icon.ico') } : null;
+  } catch (e) {
+    log(`[fenêtre] hôte indisponible : ${e.message}`);
+    return null;
+  }
+}
+
 let windowIsApp = true;
-const openWindow = () => (windowIsApp = openAppWindow(pcUrl(), path.join(DATA_DIR, 'window')));
+let hostProc = null;
+let hostBroken = false;
+
+function openWindow() {
+  const host = !hostBroken && windowHost();
+  if (!host) {
+    windowIsApp = openAppWindow(pcUrl(), path.join(DATA_DIR, 'window'));
+    return;
+  }
+  const started = Date.now();
+  const proc = openHostWindow(host.exe, pcUrl(), { dataDir: path.join(DATA_DIR, 'webview2'), icon: host.icon });
+  hostProc = proc;
+  windowIsApp = true;
+  proc.stdin.on('error', () => {});
+  const failed = (why) => {
+    if (hostProc === proc) hostProc = null;
+    // Échec immédiat (WebView2 absent…) : on bascule sur le navigateur pour toute la session.
+    if (Date.now() - started < 5000 && !hostBroken) {
+      hostBroken = true;
+      log(`[fenêtre] fenêtre native indisponible (${why}) : navigateur en secours`);
+      windowIsApp = openAppWindow(pcUrl(), path.join(DATA_DIR, 'window'));
+    }
+  };
+  proc.on('error', (e) => failed(e.message));
+  proc.on('exit', (code) => {
+    if (code) failed(`code ${code}`);
+    else if (hostProc === proc) hostProc = null;
+  });
+}
+
+// Ferme la fenêtre native si elle est ouverte (arrêt, rechargement).
+function closeHostWindow() {
+  if (hostProc) {
+    hostProc.stdin.write('close\n');
+    hostProc = null;
+  }
+}
 
 // (pas de top-level await : le bundle de l'exe est en CommonJS)
 probeExisting(port).then((running) => {
@@ -280,6 +351,12 @@ function start() {
   function showWindow() {
     if (Date.now() - lastShow < 1500) return;
     lastShow = Date.now();
+    // Fenêtre native ouverte : on la ramène simplement devant.
+    if (hostProc) {
+      hostProc.stdin.write('show\n');
+      return;
+    }
+    // Navigateur de secours : fermer puis rouvrir est le seul moyen fiable de passer devant.
     // Sans navigateur Chromium, la « fenêtre » est un onglet du navigateur par défaut, qu'on ne
     // peut pas fermer à distance : on en ouvre simplement un nouveau.
     if (pcOpen() && windowIsApp) {
@@ -291,6 +368,7 @@ function start() {
   function quitApp() {
     log('[app] arrêt demandé');
     closePcWindows();
+    closeHostWindow();
     tray?.stop();
     setTimeout(() => process.exit(0), 400);
   }
@@ -299,6 +377,7 @@ function start() {
   function restartApp() {
     log('[app] rechargement');
     closePcWindows();
+    closeHostWindow();
     tray?.stop();
     const args = process.argv.slice(1).filter((a) => a !== process.execPath);
     setTimeout(() => {

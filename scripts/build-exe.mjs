@@ -37,10 +37,23 @@ await build({
   logLevel: 'warning',
 });
 
+step('Fenêtre sans cadre (native/window, Rust)');
+const HOST = path.join(ROOT, 'native', 'window', 'target', 'release', 'lolpick-window.exe');
+try {
+  execFileSync('cargo', ['build', '--release', '--quiet'], { cwd: path.join(ROOT, 'native', 'window'), stdio: 'inherit' });
+} catch (e) {
+  console.warn(`  cargo indisponible ou échec (${e.message.split('\n')[0]})`);
+}
+if (!fs.existsSync(HOST)) console.warn('  hôte absent : l\'exe utilisera le navigateur en mode application pour sa fenêtre.');
+
 step("Blob SEA (interface embarquée)");
 const assets = {};
 for (const f of fs.readdirSync(path.join(ROOT, 'public'))) {
   if (fs.statSync(path.join(ROOT, 'public', f)).isFile()) assets[`public/${f}`] = path.join(ROOT, 'public', f);
+}
+if (fs.existsSync(HOST)) {
+  assets['bin/lolpick-window.exe'] = HOST;
+  assets['bin/icon.ico'] = path.join(ROOT, 'assets', 'icon.ico');
 }
 const seaConfig = {
   main: path.join(BUILD, 'lolpick.cjs'),

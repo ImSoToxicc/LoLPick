@@ -59,8 +59,16 @@ function findAppBrowser() {
   return browserCache;
 }
 
-// Renvoie true si la fenêtre est une vraie fenêtre d'application (fermable par LoLPick),
-// false si on a dû se rabattre sur un onglet du navigateur par défaut.
+// Fenêtre sans cadre (native/window : WebView2 via tao + wry). Renvoie le processus ;
+// LoLPick lui écrit "show" / "close" sur stdin. Échoue vite (code ≠ 0) si WebView2 manque.
+export function openHostWindow(hostExe, url, { dataDir, icon }) {
+  const args = ['--url', url, '--data-dir', dataDir];
+  if (icon) args.push('--icon', icon);
+  return spawn(hostExe, args, { stdio: ['pipe', 'ignore', 'ignore'], windowsHide: false });
+}
+
+// Secours (navigateur en mode application). Renvoie true si c'est une vraie fenêtre
+// (fermable par LoLPick), false si on a dû se rabattre sur un onglet du navigateur par défaut.
 export function openAppWindow(url, profileDir) {
   const browser = findAppBrowser();
   if (browser) {

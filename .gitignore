@@ -3,4 +3,5 @@ build/
 dist/
 data/
 scripts/role-icons/
+native/window/target/
 .claude/

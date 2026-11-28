@@ -1,6 +1,24 @@
 // Fenêtre PC de LoLPick : état du client League, lancement, QR code pour le téléphone.
 const $ = (s) => document.querySelector(s);
 
+// Fenêtre sans cadre (hôte WebView2 de LoLPick) : la barre de titre est dessinée ici et pilote
+// la fenêtre via window.ipc. Avec le navigateur de secours, Windows garde sa barre native.
+if (window.__LOLPICK_WINDOW__ && window.ipc) {
+  const send = (m) => window.ipc.postMessage(m);
+  $('#winControls').hidden = false;
+  $('#winControls').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-win]');
+    if (b) send(b.dataset.win);
+  });
+  const bar = $('#titlebar');
+  bar.addEventListener('mousedown', (e) => {
+    if (e.button === 0 && !e.target.closest('.win-controls') && e.detail === 1) send('drag');
+  });
+  bar.addEventListener('dblclick', (e) => {
+    if (!e.target.closest('.win-controls')) send('maximize');
+  });
+}
+
 const PHASES = {
   None: 'Accueil du client',
   Lobby: 'Dans le salon',
@@ -115,7 +133,8 @@ function connect() {
   // LoLPick ramène sa fenêtre au premier plan, se recharge ou s'arrête : il ferme celle-ci.
   es.addEventListener('close', () => {
     es.close();
-    window.close();
+    if (window.__LOLPICK_WINDOW__ && window.ipc) window.ipc.postMessage('close');
+    else window.close();
   });
   es.onerror = () => {
     linkOk = false;

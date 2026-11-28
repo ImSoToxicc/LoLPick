@@ -45,7 +45,7 @@ Ce qui s'adapte tout seul au PC :
 | --- | --- |
 | Dossier de League (C:, D:, autre disque, dossier perso) | lu dans les métadonnées du Riot Client (`C:\ProgramData\Riot Games`), sinon emplacements par défaut, sinon ligne de commande du client en cours |
 | Lancement de League | chemin du Riot Client lu dans `RiotClientInstalls.json` |
-| Fenêtre PC | Edge, sinon Chrome, Brave ou Vivaldi (trouvés via le registre) ; à défaut, un onglet du navigateur par défaut |
+| Fenêtre PC | fenêtre native sans cadre (WebView2, présent sur Windows 10/11) avec sa propre barre de titre ; si WebView2 manque : Edge, Chrome, Brave ou Vivaldi en mode application, à défaut un onglet du navigateur par défaut |
 | Pare-feu Windows | vérifié à chaque ouverture de la fenêtre ; bouton *Autoriser LoLPick* si le téléphone risque d'être bloqué (Wi-Fi classé « Public », clic sur *Annuler* à la 1re demande…) |
 | Adresse IP du PC qui change | nom fixe `lolpick.local` annoncé sur le réseau (mDNS) ; l'adresse IP reste l'accès de secours |
 | Port 8787 déjà pris | LoLPick prend le suivant libre |
@@ -72,7 +72,8 @@ Configuration et journal dans `%LOCALAPPDATA%\LoLPick` :
 | --- | --- |
 | `config.json` → `port` | port HTTP (8787 ; si occupé, LoLPick prend le suivant) |
 | `lolpick.log` | journal de la dernière session |
-| `window\` | profil du navigateur utilisé pour la fenêtre |
+| `bin\` | fenêtre native (`lolpick-window.exe`) et icône, extraites de l'exe |
+| `webview2\`, `window\` | données de la fenêtre (WebView2 / navigateur de secours) |
 | `tray.ps1`, `firewall-fix.ps1` | scripts PowerShell de l'icône de notification et de la correction du pare-feu (réécrits à chaque usage) |
 
 ## Si le téléphone n'arrive pas à se connecter
@@ -85,7 +86,7 @@ Configuration et journal dans `%LOCALAPPDATA%\LoLPick` :
 
 ## Développer
 
-Prérequis : Node.js 22 ou plus, Windows.
+Prérequis : Node.js 22 ou plus, Windows ; Rust (`cargo`) pour compiler la fenêtre native (sans lui, l'exe utilise le navigateur de secours).
 
 ```bash
 npm install
@@ -103,7 +104,8 @@ npm run build    # -> dist/LoLPick.exe
 - `server/lcu.js` : trouve le port et le mot de passe du client (`lockfile` du dossier League, sinon ligne de commande de `LeagueClientUx.exe`), requêtes REST en HTTPS local, WebSocket d'événements.
 - `server/state.js` : état agrégé (phase, lobby, file, ready check, champ select), mis à jour par les événements du client avec un sondage de secours toutes les 2 s ; champions, sorts et files lus dans le client, dans sa langue.
 - `server/actions.js` : actions autorisées depuis le téléphone (liste blanche).
-- `server/launcher.js` : lancement de League via le Riot Client, ouverture de la fenêtre PC.
+- `server/launcher.js` : lancement de League via le Riot Client, ouverture de la fenêtre PC (fenêtre native ou navigateur de secours).
+- `native/window/` : fenêtre sans cadre en Rust (tao + wry, les briques de Tauri) : WebView2 + barre de titre dessinée par la page (`window.ipc`). Compilée par `npm run build` et embarquée dans l'exe (~0,5 Mo), extraite au lancement dans `%LOCALAPPDATA%\LoLPick\bin`.
 - `server/tray.js` : icône de la zone de notification (script PowerShell WinForms lancé en arrière-plan, sans module natif).
 - `server/firewall.js` : vérification des règles du pare-feu Windows pour l'exe, correction via une demande administrateur (UAC).
 - `server/mdns.js` : annonce du nom fixe `lolpick.local` sur le réseau local.
