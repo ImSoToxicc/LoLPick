@@ -1,0 +1,84 @@
+// Lancement de League of Legends via le Riot Client, et ouverture de la fenêtre PC.
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn, execFileSync } from 'node:child_process';
+import { REG, EXPLORER, findRiotClient } from './winpaths.js';
+
+export { findRiotClient };
+
+export function launchLeague() {
+  const exe = findRiotClient();
+  if (!exe) throw new Error('Riot Client introuvable sur ce PC');
+  spawn(exe, ['--launch-product=league_of_legends', '--launch-patchline=live'], {
+    detached: true,
+    stdio: 'ignore',
+    cwd: path.dirname(exe),
+  }).unref();
+}
+
+// Chemin déclaré dans le registre (App Paths) pour un exécutable, utilisateur puis machine.
+function appPath(exe) {
+  for (const hive of ['HKCU', 'HKLM']) {
+    try {
+      const out = execFileSync(REG, ['query', `${hive}\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\${exe}`, '/ve'], {
+        encoding: 'utf8',
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+      const m = out.match(/REG_(?:EXPAND_)?SZ\s+(.+)/);
+      if (m) return m[1].trim().replace(/^"|"$/g, '').replace(/%([^%]+)%/g, (_, v) => process.env[v] || '');
+    } catch {
+      /* clé absente */
+    }
+  }
+  return null;
+}
+
+// Navigateur Chromium capable du mode « application » (fenêtre sans barre d'adresse) :
+// Edge (présent sur Windows 10/11, sauf désinstallation), sinon Chrome, Brave ou Vivaldi.
+let browserCache;
+function findAppBrowser() {
+  if (browserCache !== undefined) return browserCache;
+  const pf = process.env['ProgramFiles'] || 'C:\\Program Files';
+  const pf86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
+  const local = process.env.LOCALAPPDATA || '';
+  browserCache =
+    [
+      appPath('msedge.exe'),
+      path.join(pf86, 'Microsoft\\Edge\\Application\\msedge.exe'),
+      path.join(pf, 'Microsoft\\Edge\\Application\\msedge.exe'),
+      appPath('chrome.exe'),
+      path.join(pf, 'Google\\Chrome\\Application\\chrome.exe'),
+      local && path.join(local, 'Google\\Chrome\\Application\\chrome.exe'),
+      appPath('brave.exe'),
+      path.join(pf, 'BraveSoftware\\Brave-Browser\\Application\\brave.exe'),
+      local && path.join(local, 'BraveSoftware\\Brave-Browser\\Application\\brave.exe'),
+      appPath('vivaldi.exe'),
+      local && path.join(local, 'Vivaldi\\Application\\vivaldi.exe'),
+    ].find((p) => p && fs.existsSync(p)) || null;
+  return browserCache;
+}
+
+// Renvoie true si la fenêtre est une vraie fenêtre d'application (fermable par LoLPick),
+// false si on a dû se rabattre sur un onglet du navigateur par défaut.
+export function openAppWindow(url, profileDir) {
+  const browser = findAppBrowser();
+  if (browser) {
+    spawn(
+      browser,
+      [
+        `--app=${url}`,
+        `--user-data-dir=${profileDir}`,
+        '--window-size=420,700',
+        '--no-first-run',
+        '--no-default-browser-check',
+        '--disable-sync',
+        '--disable-features=Translate,msEdgeSidebarV2,msEdgeFRE',
+      ],
+      { detached: true, stdio: 'ignore' },
+    ).unref();
+    return true;
+  }
+  spawn(EXPLORER, [url], { detached: true, stdio: 'ignore' }).unref();
+  return false;
+}

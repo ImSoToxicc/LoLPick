@@ -1,0 +1,484 @@
+// LoLPick : serveur HTTP local (accessible depuis le réseau local) qui pilote le client League.
+// Mode application (LoLPick.exe, ou --app) : ouvre une fenêtre de statut sur le PC et s'arrête quand on la ferme.
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as sea from 'node:sea';
+import QRCode from 'qrcode';
+import { LcuClient } from './lcu.js';
+import { MockLcu } from './mock.js';
+import { StateStore } from './state.js';
+import { runAction, HttpError } from './actions.js';
+import { findRiotClient, launchLeague, openAppWindow } from './launcher.js';
+import { startTray } from './tray.js';
+import { checkFirewall, fixFirewall } from './firewall.js';
+import { startMdns, MDNS_NAME } from './mdns.js';
+import { spawn } from 'node:child_process';
+
+const IS_SEA = sea.isSea();
+const APP_MODE = IS_SEA || process.argv.includes('--app');
+const MOCK = process.argv.includes('--mock');
+const ROOT = IS_SEA ? path.dirname(process.execPath) : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PUBLIC_DIR = path.join(ROOT, 'public');
+// L'exe est portable : sa config va dans %LOCALAPPDATA%\LoLPick (pas à côté de l'exe).
+const DATA_DIR = IS_SEA ? path.join(process.env.LOCALAPPDATA || os.homedir(), 'LoLPick') : path.join(ROOT, 'data');
+const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
+fs.mkdirSync(DATA_DIR, { recursive: true });
+
+// --- Journal : console en développement, fichier en mode application (pas de console visible) ---
+// Le fichier n'est (re)créé qu'au démarrage effectif du serveur : une 2e instance ne l'écrase pas.
+const LOG_FILE = path.join(DATA_DIR, 'lolpick.log');
+let logStream = null;
+const log = (...a) => {
+  const line = `${new Date().toLocaleTimeString('fr-FR')} ${a.join(' ')}\n`;
+  if (logStream) logStream.write(line);
+  else if (!APP_MODE) process.stdout.write(line);
+};
+if (APP_MODE) {
+  console.log = (...a) => log(...a);
+  console.error = (...a) => log('[erreur]', ...a);
+  process.on('uncaughtException', (e) => log('[exception]', e?.stack || e));
+  process.on('unhandledRejection', (e) => log('[rejet]', e?.stack || e));
+}
+
+// --- Configuration (port) ------------------------------------------------------------
+function loadConfig() {
+  let cfg = {};
+  try {
+    cfg = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
+  } catch {
+    /* première exécution */
+  }
+  // Seul réglage : le port. (Les anciennes clés token / pin / auth sont abandonnées.)
+  const merged = { port: Number(cfg.port) || 8787 };
+  if (JSON.stringify(merged) !== JSON.stringify(cfg)) fs.writeFileSync(CONFIG_FILE, JSON.stringify(merged, null, 2));
+  return merged;
+}
+const config = loadConfig();
+const portArg = process.argv.find((a) => a.startsWith('--port='));
+if (portArg) config.port = Number(portArg.split('=')[1]);
+let port = config.port;
+
+// --- Utilitaires HTTP ------------------------------------------------------------------
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json',
+};
+
+function send(res, status, body, headers = {}) {
+  const buf = Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body));
+  res.writeHead(status, {
+    'Content-Type': typeof body === 'string' || Buffer.isBuffer(body) ? 'text/plain; charset=utf-8' : 'application/json; charset=utf-8',
+    'Content-Length': buf.length,
+    ...headers,
+  });
+  res.end(buf);
+}
+
+function readBody(req, limit = 16 * 1024) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > limit) {
+        reject(new HttpError(413, 'requête trop grande'));
+        req.destroy();
+      } else chunks.push(c);
+    });
+    req.on('end', () => {
+      try {
+        resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {});
+      } catch {
+        reject(new HttpError(400, 'JSON invalide'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function isLocal(req) {
+  const a = req.socket.remoteAddress || '';
+  return a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
+}
+
+function lanAddresses() {
+  const out = [];
+  for (const [name, list] of Object.entries(os.networkInterfaces())) {
+    for (const i of list || []) {
+      if (i.family === 'IPv4' && !i.internal && !i.address.startsWith('169.254.')) out.push({ name, address: i.address });
+    }
+  }
+  // Les réseaux domestiques classiques en premier, les adaptateurs virtuels (WSL, VPN…) ensuite.
+  const score = (a) =>
+    (/^192\.168\./.test(a.address) ? 0 : /^10\./.test(a.address) ? 1 : 2) + (/vEthernet|WSL|VirtualBox|VMware|Hyper-V/i.test(a.name) ? 5 : 0);
+  return out.sort((a, b) => score(a) - score(b));
+}
+
+const pairUrl = (address) => `http://${address}:${port}/`;
+
+// Fichiers de l'interface : embarqués dans l'exe, ou lus dans public/ en développement.
+async function readPublic(rel) {
+  if (IS_SEA) {
+    try {
+      return Buffer.from(sea.getAsset(`public/${rel}`));
+    } catch {
+      return null;
+    }
+  }
+  try {
+    return await fs.promises.readFile(path.join(PUBLIC_DIR, rel));
+  } catch {
+    return null;
+  }
+}
+
+// --- Démarrage : instance unique ------------------------------------------------------
+function probeExisting(p) {
+  return new Promise((resolve) => {
+    const req = http.get({ host: '127.0.0.1', port: p, path: '/api/ping', timeout: 800 }, (res) => {
+      let body = '';
+      res.on('data', (c) => (body += c));
+      res.on('end', () => resolve(body.includes('"lolpick"')));
+    });
+    req.on('error', () => resolve(false));
+    req.on('timeout', () => req.destroy());
+  });
+}
+
+const pcUrl = () => `http://localhost:${port}/pc.html`;
+let windowIsApp = true;
+const openWindow = () => (windowIsApp = openAppWindow(pcUrl(), path.join(DATA_DIR, 'window')));
+
+// (pas de top-level await : le bundle de l'exe est en CommonJS)
+probeExisting(port).then((running) => {
+  if (APP_MODE && running) {
+    // LoLPick tourne déjà : on lui demande de montrer sa fenêtre.
+    log('[app] déjà lancé, affichage de la fenêtre existante');
+    const req = http.request({ host: '127.0.0.1', port, path: '/api/show', method: 'POST', timeout: 1500 }, () => process.exit(0));
+    req.on('error', () => {
+      openWindow();
+      setTimeout(() => process.exit(0), 300);
+    });
+    req.end();
+  } else start();
+});
+
+function start() {
+  if (APP_MODE) logStream = fs.createWriteStream(LOG_FILE, { flags: 'w' });
+  const lcu = MOCK ? new MockLcu({ log }) : new LcuClient({ log });
+  const store = new StateStore(lcu, { log });
+  lcu.start();
+
+  // --- Lancement de League ---------------------------------------------------------------
+  let launchTimer = null;
+  const refreshCanLaunch = () => store.setApp({ canLaunch: MOCK || !!findRiotClient(), mock: MOCK });
+  refreshCanLaunch();
+  lcu.on('connect', () => {
+    clearTimeout(launchTimer);
+    store.setApp({ launching: false });
+  });
+  function doLaunch() {
+    if (lcu.connected) return;
+    if (MOCK) lcu.launch();
+    else launchLeague();
+    log('[app] lancement de League of Legends');
+    store.setApp({ launching: true });
+    clearTimeout(launchTimer);
+    launchTimer = setTimeout(() => store.setApp({ launching: false }), 120000);
+  }
+
+  // --- Pare-feu Windows (vérifié au démarrage et à chaque ouverture de la fenêtre PC) --------
+  let firewallCheckedAt = 0;
+  async function refreshFirewall(force = false) {
+    if (!force && Date.now() - firewallCheckedAt < 30000) return;
+    firewallCheckedAt = Date.now();
+    const fw = await checkFirewall(process.execPath);
+    if (fw.status !== store.app.firewall?.status) log(`[pare-feu] ${fw.status} (réseau ${fw.network || '?'})`);
+    store.setApp({ firewall: fw });
+  }
+  refreshFirewall(true);
+  startMdns({ log });
+
+  // --- Assets du client (icônes champions / sorts) via proxy en cache -----------------
+  const assetCache = new Map();
+  async function serveAsset(req, res, urlPath) {
+    if (!/^\/lol-game-data\/assets\/[\w\-./%]+$/.test(urlPath) || urlPath.includes('..')) return send(res, 400, 'chemin invalide');
+    let hit = assetCache.get(urlPath);
+    if (!hit) {
+      const r = await lcu.request('GET', urlPath, undefined, { raw: true });
+      if (r.status !== 200) return send(res, 404, 'introuvable');
+      hit = { data: r.data, type: r.contentType || 'image/png' };
+      assetCache.set(urlPath, hit);
+      if (assetCache.size > 800) assetCache.delete(assetCache.keys().next().value);
+    }
+    res.writeHead(200, { 'Content-Type': hit.type, 'Content-Length': hit.data.length, 'Cache-Control': 'private, max-age=604800' });
+    res.end(hit.data);
+  }
+
+  // --- SSE ------------------------------------------------------------------------------
+  const clients = new Map(); // res -> { pc, local }
+  let pcSeen = false;
+  let quitTimer = null;
+  const countPhones = () => [...clients.values()].filter((c) => !c.pc && !c.local).length;
+
+  store.on('change', (snap) => {
+    const msg = `event: state\ndata: ${JSON.stringify(snap)}\n\n`;
+    for (const res of clients.keys()) res.write(msg);
+  });
+  setInterval(() => {
+    for (const res of clients.keys()) res.write(': ping\n\n');
+  }, 15000);
+
+  const pcOpen = () => [...clients.values()].some((c) => c.pc);
+  let hiddenNotified = false;
+  let lastPcCount = 0;
+
+  function onClientsChanged() {
+    store.setApp({ phones: countPhones() });
+    if (!APP_MODE || !pcSeen) return;
+    const n = [...clients.values()].filter((c) => c.pc).length;
+    if (n !== lastPcCount) log(`[app] fenêtres PC ouvertes : ${(lastPcCount = n)}`);
+    clearTimeout(quitTimer);
+    if (pcOpen()) return;
+    // Fenêtre fermée (délai pour laisser passer un rechargement de la page) : LoLPick reste dans
+    // la zone de notification ; sans icône (PowerShell indisponible), il s'arrête comme avant.
+    quitTimer = setTimeout(() => {
+      if (tray?.alive) {
+        if (!hiddenNotified) {
+          hiddenNotified = true;
+          tray.balloon('LoLPick tourne toujours', "Le téléphone garde la main. Clic sur l'icône pour rouvrir la fenêtre.");
+        }
+        log('[app] fenêtre fermée : LoLPick reste dans la zone de notification');
+      } else {
+        log('[app] fenêtre fermée : arrêt');
+        process.exit(0);
+      }
+    }, 2500);
+  }
+
+  // Demande aux fenêtres PC ouvertes de se fermer (event SSE « close »).
+  function closePcWindows() {
+    for (const [res, c] of clients) if (c.pc) res.write('event: close\ndata: {}\n\n');
+  }
+
+  // Ouvre la fenêtre, ou la ramène devant : on ferme l'ancienne et on en rouvre une neuve,
+  // seul moyen fiable de la mettre au premier plan depuis un autre processus.
+  let lastShow = 0;
+  function showWindow() {
+    if (Date.now() - lastShow < 1500) return;
+    lastShow = Date.now();
+    // Sans navigateur Chromium, la « fenêtre » est un onglet du navigateur par défaut, qu'on ne
+    // peut pas fermer à distance : on en ouvre simplement un nouveau.
+    if (pcOpen() && windowIsApp) {
+      closePcWindows();
+      setTimeout(openWindow, 400);
+    } else openWindow();
+  }
+
+  function quitApp() {
+    log('[app] arrêt demandé');
+    closePcWindows();
+    tray?.stop();
+    setTimeout(() => process.exit(0), 400);
+  }
+
+  // « Recharger » : relance complète du processus (nouvelle connexion au client, nouvelle fenêtre).
+  function restartApp() {
+    log('[app] rechargement');
+    closePcWindows();
+    tray?.stop();
+    const args = process.argv.slice(1).filter((a) => a !== process.execPath);
+    setTimeout(() => {
+      server.closeAllConnections?.();
+      server.close(() => {
+        spawn(process.execPath, args, { detached: true, stdio: 'ignore', cwd: process.cwd() }).unref();
+        process.exit(0);
+      });
+    }, 400);
+  }
+
+  // --- Icône de la zone de notification (mode application) --------------------------------
+  const tray = APP_MODE
+    ? startTray({
+        iconPath: IS_SEA ? process.execPath : path.join(ROOT, 'assets', 'icon.ico'),
+        scriptDir: DATA_DIR,
+        log,
+        onCommand: (cmd) => {
+          if (cmd === 'open') showWindow();
+          else if (cmd === 'reload') restartApp();
+          else if (cmd === 'quit') quitApp();
+        },
+      })
+    : null;
+  const updateTip = (s) => {
+    const lol = s.connected ? 'League connecté' : s.app?.launching ? 'lancement de League…' : 'League non lancé';
+    const phones = s.app?.phones ? ` · ${s.app.phones} tél.` : '';
+    tray?.tip(`LoLPick — ${lol}${phones}`);
+  };
+  store.on('change', updateTip);
+  updateTip(store.snapshot());
+
+  // --- Routeur ----------------------------------------------------------------------------
+  async function handle(req, res) {
+    const url = new URL(req.url, 'http://x');
+    const p = url.pathname;
+
+    // Anciens liens d'appairage (?k=…) : l'accès est libre sur le réseau local, on nettoie l'URL.
+    if (url.searchParams.has('k') && req.method === 'GET') {
+      res.writeHead(302, { Location: p });
+      return res.end();
+    }
+
+    if (p === '/api/ping') return send(res, 200, { app: 'lolpick' });
+
+    // Mode application : sur le PC, seule la fenêtre de statut est disponible ; l'interface
+    // de pilotage est réservée au téléphone.
+    if (APP_MODE && isLocal(req) && req.method === 'GET' && (p === '/' || p === '/index.html')) {
+      res.writeHead(302, { Location: '/pc.html' });
+      return res.end();
+    }
+
+    // Fichiers de l'interface.
+    if (req.method === 'GET' && !p.startsWith('/api/') && !p.startsWith('/asset/')) {
+      const rel = p === '/' ? 'index.html' : p.slice(1);
+      if (!/^[\w\-.]+$/.test(rel)) return send(res, 404, 'introuvable');
+      const data = await readPublic(rel);
+      if (!data) return send(res, 404, 'introuvable');
+      return send(res, 200, data, { 'Content-Type': MIME[path.extname(rel)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    }
+
+    if (p === '/api/state' && req.method === 'GET') return send(res, 200, store.snapshot());
+
+    if (p === '/api/static' && req.method === 'GET') return send(res, 200, { ...store.static, version: store.s.staticVersion });
+
+    if (p === '/api/events' && req.method === 'GET') {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      });
+      const pc = url.searchParams.get('pc') === '1' && isLocal(req);
+      if (pc) {
+        pcSeen = true;
+        refreshFirewall();
+      }
+      clients.set(res, { pc, local: isLocal(req) });
+      onClientsChanged();
+      res.write(`retry: 1500\nevent: state\ndata: ${JSON.stringify(store.snapshot())}\n\n`);
+      req.on('close', () => {
+        clients.delete(res);
+        onClientsChanged();
+      });
+      return;
+    }
+
+    if (p === '/api/action' && req.method === 'POST') {
+      const body = await readBody(req);
+      if (body?.type === 'launchLeague') {
+        refreshCanLaunch();
+        doLaunch();
+        return send(res, 200, { ok: true });
+      }
+      const data = await runAction(lcu, body);
+      store.refresh('phase', 'lobby', 'search', 'session');
+      return send(res, 200, { ok: true, data: data ?? null });
+    }
+
+    if (p === '/api/pair' && req.method === 'GET') {
+      if (!isLocal(req)) return send(res, 403, { error: 'réservé au PC' });
+      const urls = lanAddresses().map((a) => ({ ...a, url: pairUrl(a.address) }));
+      const qr = urls[0] ? await QRCode.toString(urls[0].url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }) : null;
+      return send(res, 200, { urls, qr, fixed: `http://${MDNS_NAME}:${port}/`, mock: MOCK, appMode: APP_MODE });
+    }
+
+    if (p === '/api/quit' && req.method === 'POST') {
+      if (!isLocal(req)) return send(res, 403, { error: 'réservé au PC' });
+      send(res, 200, { ok: true });
+      quitApp();
+      return;
+    }
+
+    if (p === '/api/restart' && req.method === 'POST') {
+      if (!isLocal(req)) return send(res, 403, { error: 'réservé au PC' });
+      send(res, 200, { ok: true });
+      restartApp();
+      return;
+    }
+
+    // Autorise LoLPick dans le pare-feu Windows (demande UAC sur le PC).
+    if (p === '/api/firewall/fix' && req.method === 'POST') {
+      if (!isLocal(req)) return send(res, 403, { error: 'réservé au PC' });
+      try {
+        await fixFirewall(process.execPath, DATA_DIR);
+      } catch (e) {
+        throw new HttpError(400, e.message);
+      }
+      log('[pare-feu] règle LoLPick ajoutée');
+      await refreshFirewall(true);
+      return send(res, 200, { ok: true, firewall: store.app.firewall });
+    }
+
+    // Une 2e instance de l'exe demande à celle-ci de montrer sa fenêtre.
+    if (p === '/api/show' && req.method === 'POST') {
+      if (!isLocal(req)) return send(res, 403, { error: 'réservé au PC' });
+      showWindow();
+      return send(res, 200, { ok: true });
+    }
+
+    if (p.startsWith('/asset/') && req.method === 'GET') return serveAsset(req, res, p.slice('/asset'.length));
+
+    return send(res, 404, { error: 'introuvable' });
+  }
+
+  const server = http.createServer((req, res) => {
+    handle(req, res).catch((e) => {
+      const status = e instanceof HttpError ? e.status : 500;
+      if (status >= 500) log(`[http] ${req.method} ${req.url} : ${e.message}`);
+      if (!res.headersSent) send(res, status, { error: e.message });
+      else res.end();
+    });
+  });
+
+  let tries = 0;
+  server.on('error', (e) => {
+    // Port occupé par un autre programme : en mode application on essaie les suivants.
+    if (e.code === 'EADDRINUSE' && APP_MODE && tries < 10) {
+      tries++;
+      port++;
+      return server.listen(port, '0.0.0.0');
+    }
+    if (e.code === 'EADDRINUSE') {
+      log(`Le port ${port} est déjà utilisé (LoLPick tourne peut-être déjà).`);
+      log(`Change "port" dans ${CONFIG_FILE} ou lance avec --port=XXXX.`);
+      process.exit(1);
+    }
+    throw e;
+  });
+
+  server.listen(port, '0.0.0.0', async () => {
+    log(`[app] LoLPick ${MOCK ? '(démo) ' : ''}en écoute sur le port ${port} — données : ${DATA_DIR}`);
+    if (APP_MODE) {
+      openWindow();
+      return;
+    }
+    const addrs = lanAddresses();
+    console.log('\n  LoLPick' + (MOCK ? ' (MODE DÉMO, client simulé)' : '') + '\n');
+    console.log(`  Fenêtre PC     : ${pcUrl()}`);
+    for (const a of addrs) console.log(`  Réseau (${a.name}) : ${pairUrl(a.address)}`);
+    if (addrs[0]) {
+      console.log('\n  Scanne ce QR code avec ton téléphone (même Wi-Fi) :\n');
+      console.log(await QRCode.toString(pairUrl(addrs[0].address), { type: 'terminal', small: true }));
+    }
+    console.log('  Ctrl+C pour arrêter.\n');
+  });
+}

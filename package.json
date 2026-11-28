@@ -1,0 +1,24 @@
+{
+  "name": "lolpick",
+  "version": "1.0.0",
+  "description": "Télécommande mobile du client League of Legends (file, ready check, champ select) via l'API locale (LCU).",
+  "type": "module",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "demo": "node server/index.js --mock",
+    "app": "node server/index.js --app",
+    "build": "node scripts/build-exe.mjs"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "multicast-dns": "^7.2.5",
+    "qrcode": "^1.5.4",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "postject": "^1.0.0-alpha.6",
+    "rcedit": "^5.0.2"
+  }
+}
