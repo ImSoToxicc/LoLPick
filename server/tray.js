@@ -40,10 +40,14 @@ $ni.add_MouseClick({ param($s, $e) if ($e.Button -eq [System.Windows.Forms.Mouse
 $ni.Visible = $true
 Send 'ready'
 
-$script:task = [Console]::In.ReadLineAsync()
+# Lecture de stdin vraiment asynchrone : [Console]::In.ReadLineAsync() est synchrone sous
+# PowerShell 5.1 (.NET Framework) et bloquerait le fil de l'interface (menu clic droit figé).
+$reader = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), [Text.Encoding]::UTF8)
+$script:task = $reader.ReadLineAsync()
 $timer = New-Object System.Windows.Forms.Timer
 $timer.Interval = 200
 $timer.add_Tick({
+  if ($env:LOLPICK_TRAY_DEBUG) { Send 'tick' }
   while ($script:task.IsCompleted) {
     $line = $script:task.Result
     if ($line -eq $null) { $timer.Stop(); $ni.Visible = $false; [System.Windows.Forms.Application]::Exit(); return }
@@ -53,7 +57,7 @@ $timer.add_Tick({
       'balloon' { $ni.ShowBalloonTip(5000, $p[1], $p[2], [System.Windows.Forms.ToolTipIcon]::None) }
       'exit' { $timer.Stop(); $ni.Visible = $false; [System.Windows.Forms.Application]::Exit(); return }
     }
-    $script:task = [Console]::In.ReadLineAsync()
+    $script:task = $reader.ReadLineAsync()
   }
 })
 $timer.Start()
