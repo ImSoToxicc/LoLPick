@@ -1,6 +1,6 @@
 {
   "name": "lolpick",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Télécommande mobile du client League of Legends (file, ready check, champ select) via l'API locale (LCU).",
   "type": "module",
   "main": "server/index.js",
