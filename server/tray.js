@@ -151,12 +151,34 @@ $font = New-Object System.Drawing.Font('Segoe UI', 9.75)
 $menu.Font = $font
 $menu.add_Opened({ [LpNative]::Style($menu.Handle) })
 
+# Largeur du menu : texte le plus long + place de l'icône dessinée par LpRenderer (44 px à gauche)
+# + marge à droite. Tous les éléments et le menu prennent cette largeur (la zone de survol couvre
+# tout le menu). Recalculée à chaque changement de l'en-tête, avant l'ouverture : le menu mesure
+# sa taille avant l'événement Opening.
+function Update-MenuSize {
+  $w = 0
+  foreach ($it in $menu.Items) {
+    if ($it -is [System.Windows.Forms.ToolStripMenuItem]) {
+      $tw = [System.Windows.Forms.TextRenderer]::MeasureText($it.Text, $it.Font).Width
+      if ($tw -gt $w) { $w = $tw }
+    }
+  }
+  $w = $w + 44 + 36
+  $h = [System.Windows.Forms.TextRenderer]::MeasureText('Ag', $menu.Font).Height + 16
+  $total = $menu.Padding.Vertical + 2
+  foreach ($it in $menu.Items) {
+    if ($it -is [System.Windows.Forms.ToolStripMenuItem]) { $it.AutoSize = $false; $it.Width = $w; $it.Height = $h }
+    else { $it.AutoSize = $false; $it.Width = $w }
+    $total += $it.Height + $it.Margin.Vertical
+  }
+  # Le menu calcule sinon sa largeur à sa façon (sans la place des icônes) : taille imposée.
+  $menu.AutoSize = $false
+  $menu.Size = New-Object System.Drawing.Size(($w + 2), $total)
+}
+
 function Add-Item($text, $glyph, $kind, $action) {
   $item = New-Object System.Windows.Forms.ToolStripMenuItem($text)
   $item.Tag = "$glyph|$kind"
-  # Marges : à gauche la place de l'icône dessinée par LpRenderer, à droite de l'air. Le menu prend
-  # la largeur de son élément le plus large et tous les éléments (donc le survol) cette largeur.
-  $item.Padding = New-Object System.Windows.Forms.Padding(34, 7, 40, 7)
   if ($action) { $item.add_Click($action) }
   [void]$menu.Items.Add($item)
   return $item
@@ -172,6 +194,7 @@ Add-Separator
 [void](Add-Item 'Recharger' ([string][char]0xE72C) '' { Send 'reload' })
 Add-Separator
 [void](Add-Item 'Quitter LoLPick' ([string][char]0xE7E8) 'danger' { Send 'quit' })
+Update-MenuSize
 $ni.ContextMenuStrip = $menu
 $ni.add_MouseClick({ param($s, $e) if ($e.Button -eq [System.Windows.Forms.MouseButtons]::Left) { Send 'open' } })
 $ni.Visible = $true
@@ -192,7 +215,10 @@ $timer.add_Tick({
     switch ($p[0]) {
       'tip' {
         $t = $p[1]
-        $header.Text = $t -replace '^LoLPick — ', ''
+        $ht = $t -replace '^LoLPick — ', ''
+        if ($ht.Length) { $ht = $ht.Substring(0, 1).ToUpper() + $ht.Substring(1) }
+        $header.Text = $ht
+        Update-MenuSize
         if ($t.Length -gt 63) { $t = $t.Substring(0, 63) }
         $ni.Text = $t
       }
