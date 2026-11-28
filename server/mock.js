@@ -157,6 +157,8 @@ export class MockLcu extends EventEmitter {
     };
     this.groupIndex = -1;
     this.phaseEnd = Date.now() + 8000;
+    // Comme le vrai client en classée : les bans sont déjà « en cours » pendant la déclaration.
+    for (const a of this.session.actions[0]) a.isInProgress = true;
     // Intentions des alliés pendant la déclaration.
     for (const c of this.session.myTeam) if (c.cellId !== LOCAL_CELL && Math.random() < 0.7) c.championPickIntent = rand(CHAMPS)[0];
     this._setPhase('ChampSelect');

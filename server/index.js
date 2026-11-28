@@ -246,9 +246,11 @@ function start() {
     store.setApp({ phones: countPhones() });
     if (!APP_MODE || !pcSeen) return;
     const n = [...clients.values()].filter((c) => c.pc).length;
-    if (n !== lastPcCount) log(`[app] fenêtres PC ouvertes : ${(lastPcCount = n)}`);
+    const before = lastPcCount;
+    if (n === before) return; // un téléphone qui se (dé)connecte ne concerne pas la fenêtre PC
+    log(`[app] fenêtres PC ouvertes : ${(lastPcCount = n)}`);
     clearTimeout(quitTimer);
-    if (pcOpen()) return;
+    if (n > 0) return;
     // Fenêtre fermée (délai pour laisser passer un rechargement de la page) : LoLPick reste dans
     // la zone de notification ; sans icône (PowerShell indisponible), il s'arrête comme avant.
     quitTimer = setTimeout(() => {

@@ -336,9 +336,13 @@ function csDerive(s) {
   const se = s.session;
   const flat = se.actions.flat();
   const me = se.localPlayerCellId;
-  const myCurrent = flat.find((a) => a.actorCellId === me && a.isInProgress && !a.completed && (a.type === 'ban' || a.type === 'pick'));
-  const myPending = flat.filter((a) => a.actorCellId === me && !a.completed && (a.type === 'ban' || a.type === 'pick'));
   const planning = se.timer?.phase === 'PLANNING';
+  // En classée, le client marque déjà les bans « en cours » pendant la déclaration (PLANNING) :
+  // ce n'est pas encore le tour de bannir, c'est le moment de déclarer son pick.
+  const myCurrent = planning
+    ? null
+    : flat.find((a) => a.actorCellId === me && a.isInProgress && !a.completed && (a.type === 'ban' || a.type === 'pick'));
+  const myPending = flat.filter((a) => a.actorCellId === me && !a.completed && (a.type === 'ban' || a.type === 'pick'));
   let mode = null;
   if (myCurrent) mode = myCurrent.type;
   else if (planning && myPending.some((a) => a.type === 'pick')) mode = 'pick';
@@ -349,7 +353,7 @@ function csDerive(s) {
   const allyHints = new Set();
   for (const c of se.myTeam) if (c.cellId !== me) [c.intent, c.championId].forEach((id) => id && allyHints.add(id));
   for (const a of flat) if (a.isAllyAction && a.type === 'pick' && a.actorCellId !== me && a.championId) allyHints.add(a.championId);
-  const inProgressCells = new Map(flat.filter((a) => a.isInProgress && !a.completed).map((a) => [a.actorCellId, a.type]));
+  const inProgressCells = new Map(planning ? [] : flat.filter((a) => a.isInProgress && !a.completed).map((a) => [a.actorCellId, a.type]));
   const myCell = se.myTeam.find((c) => c.cellId === me);
   const myPick = flat.find((a) => a.actorCellId === me && a.type === 'pick');
   return { se, flat, me, myCurrent, myPending, planning, mode, banned, picked, allyHints, inProgressCells, myCell, myPick };
