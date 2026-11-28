@@ -18,6 +18,7 @@ use wry::{WebContext, WebViewBuilder};
 
 enum UserEvent {
     Ipc(String),
+    ShowFallback,
     Stdin(String),
     StdinClosed,
 }
@@ -36,11 +37,13 @@ fn main() -> wry::Result<()> {
     let data_dir = arg("--data-dir").map(PathBuf::from);
     let icon = arg("--icon").and_then(|p| Icon::from_path(p, None).ok());
 
+    let width = num("--width", 420.0);
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let window = WindowBuilder::new()
         .with_title("LoLPick")
         // Taille fixe : ni redimensionnement par les bords, ni agrandissement.
-        .with_inner_size(LogicalSize::new(num("--width", 420.0), num("--height", 700.0)))
+        // La hauteur est ensuite ajustée au contenu par la page ("size:<hauteur>").
+        .with_inner_size(LogicalSize::new(width, num("--height", 700.0)))
         .with_resizable(false)
         .with_maximizable(false)
         .with_decorations(false)
@@ -52,13 +55,16 @@ fn main() -> wry::Result<()> {
         .expect("création de la fenêtre");
 
     // Centrée sur l'écran courant.
-    if let Some(monitor) = window.current_monitor() {
-        let (m, p, w) = (monitor.size(), monitor.position(), window.outer_size());
-        window.set_outer_position(PhysicalPosition::new(
-            p.x + (m.width as i32 - w.width as i32) / 2,
-            p.y + (m.height as i32 - w.height as i32) / 2,
-        ));
-    }
+    let center = |window: &tao::window::Window| {
+        if let Some(monitor) = window.current_monitor() {
+            let (m, p, w) = (monitor.size(), monitor.position(), window.outer_size());
+            window.set_outer_position(PhysicalPosition::new(
+                p.x + (m.width as i32 - w.width as i32) / 2,
+                p.y + (m.height as i32 - w.height as i32) / 2,
+            ));
+        }
+    };
+    center(&window);
 
     let proxy = event_loop.create_proxy();
     let ipc_proxy = proxy.clone();
@@ -84,9 +90,23 @@ fn main() -> wry::Result<()> {
         let _ = proxy.send_event(UserEvent::StdinClosed);
     });
 
-    window.set_visible(true);
-    window.set_minimized(false);
-    window.set_focus();
+    // La fenêtre s'affiche dès que la page a donné sa hauteur (pas de saut visible),
+    // ou au bout de 2 s si elle ne le fait pas.
+    let fallback = event_loop.create_proxy();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        let _ = fallback.send_event(UserEvent::ShowFallback);
+    });
+    let mut shown = false;
+    let show_first = move |window: &tao::window::Window, shown: &mut bool| {
+        if !*shown {
+            *shown = true;
+            center(window);
+            window.set_visible(true);
+            window.set_minimized(false);
+            window.set_focus();
+        }
+    };
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
@@ -99,8 +119,16 @@ fn main() -> wry::Result<()> {
                 }
                 "minimize" => window.set_minimized(true),
                 "close" => *control_flow = ControlFlow::Exit,
+                // Hauteur du contenu (px CSS = px logiques) : la fenêtre s'y ajuste.
+                m if m.starts_with("size:") => {
+                    if let Ok(h) = m[5..].parse::<f64>() {
+                        window.set_inner_size(LogicalSize::new(width, h.clamp(200.0, 2000.0)));
+                        show_first(&window, &mut shown);
+                    }
+                }
                 _ => {}
             },
+            Event::UserEvent(UserEvent::ShowFallback) => show_first(&window, &mut shown),
             Event::UserEvent(UserEvent::Stdin(cmd)) => match cmd.trim() {
                 "show" => {
                     window.set_minimized(false);

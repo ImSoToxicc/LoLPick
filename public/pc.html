@@ -10,7 +10,8 @@
       /* Compacte : tient dans ~600 px de haut (écran 1366×768 à 125 %), défile au-delà. */
       html, body { height: 100%; }
       body { display: flex; flex-direction: column; overflow: hidden; }
-      main.pc { flex: 1; overflow-y: auto; width: 100%; }
+      /* Hauteur naturelle : la fenêtre native s'ajuste au contenu ; au-delà de l'écran, défilement. */
+      main.pc { flex: none; overflow-y: auto; width: 100%; max-height: calc(100vh - 42px); }
 
       /* Barre de titre : logo + nom à gauche, boutons de fenêtre à droite (fenêtre sans cadre).
          Toute la barre sert de poignée de déplacement (fenêtre à taille fixe). */

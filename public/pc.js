@@ -10,6 +10,22 @@ if (window.__LOLPICK_WINDOW__ && window.ipc) {
     const b = e.target.closest('[data-win]');
     if (b) send(b.dataset.win);
   });
+  // Hauteur de la fenêtre = hauteur du contenu (pas de zone vide en bas), recalculée quand un
+  // élément apparaît ou disparaît (bouton Lancer, encadré pare-feu…). Plafonnée à l'écran.
+  const main = $('main.pc');
+  let lastHeight = 0;
+  const fit = () => {
+    const h = Math.min(Math.ceil($('#titlebar').offsetHeight + main.scrollHeight), screen.availHeight - 40);
+    if (Math.abs(h - lastHeight) >= 1) {
+      lastHeight = h;
+      send(`size:${h}`);
+    }
+  };
+  const ro = new ResizeObserver(fit);
+  for (const child of main.children) ro.observe(child);
+  window.addEventListener('load', fit);
+  fit();
+
   const bar = $('#titlebar');
   bar.addEventListener('mousedown', (e) => {
     if (e.button === 0 && !e.target.closest('.win-controls') && e.detail === 1) send('drag');
