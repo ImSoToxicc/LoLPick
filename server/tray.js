@@ -88,7 +88,9 @@ public class LpRenderer : ToolStripProfessionalRenderer {
         if (!e.Item.Selected || !e.Item.Enabled) return;
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        var r = new Rectangle(5, 1, e.Item.Width - 10, e.Item.Height - 2);
+        // Mêmes marges à gauche et à droite, calculées sur la largeur réelle du menu.
+        int left = 6 - e.Item.Bounds.X, right = e.ToolStrip.Width - 6 - e.Item.Bounds.X;
+        var r = new Rectangle(left, 1, right - left, e.Item.Height - 2);
         var fill = Part(e.Item, 1) == "danger" ? Color.FromArgb(70, 30, 40) : LpColors.Hover;
         using (var path = Rounded(r, 6)) using (var b = new SolidBrush(fill)) g.FillPath(b, path);
     }
@@ -112,7 +114,7 @@ public class LpRenderer : ToolStripProfessionalRenderer {
 
     protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e) {
         int y = e.Item.Height / 2;
-        using (var p = new Pen(LpColors.Line)) e.Graphics.DrawLine(p, 12, y, e.Item.Width - 12, y);
+        using (var p = new Pen(LpColors.Line)) e.Graphics.DrawLine(p, 12 - e.Item.Bounds.X, y, e.ToolStrip.Width - 12 - e.Item.Bounds.X, y);
     }
 
     static GraphicsPath Rounded(Rectangle r, int radius) {
@@ -145,7 +147,6 @@ $menu.ShowImageMargin = $false
 $menu.ShowCheckMargin = $false
 $menu.BackColor = [LpColors]::Bg
 $menu.Padding = New-Object System.Windows.Forms.Padding(0, 6, 0, 6)
-$menu.MinimumSize = New-Object System.Drawing.Size(240, 0)
 $font = New-Object System.Drawing.Font('Segoe UI', 9.75)
 $menu.Font = $font
 $menu.add_Opened({ [LpNative]::Style($menu.Handle) })
@@ -153,8 +154,9 @@ $menu.add_Opened({ [LpNative]::Style($menu.Handle) })
 function Add-Item($text, $glyph, $kind, $action) {
   $item = New-Object System.Windows.Forms.ToolStripMenuItem($text)
   $item.Tag = "$glyph|$kind"
-  # Marge gauche = place de l'icône dessinée par LpRenderer : le menu en tient compte dans sa largeur.
-  $item.Padding = New-Object System.Windows.Forms.Padding(34, 7, 18, 7)
+  # Marges : à gauche la place de l'icône dessinée par LpRenderer, à droite de l'air. Le menu prend
+  # la largeur de son élément le plus large et tous les éléments (donc le survol) cette largeur.
+  $item.Padding = New-Object System.Windows.Forms.Padding(34, 7, 40, 7)
   if ($action) { $item.add_Click($action) }
   [void]$menu.Items.Add($item)
   return $item
