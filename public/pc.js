@@ -14,9 +14,6 @@ if (window.__LOLPICK_WINDOW__ && window.ipc) {
   bar.addEventListener('mousedown', (e) => {
     if (e.button === 0 && !e.target.closest('.win-controls') && e.detail === 1) send('drag');
   });
-  bar.addEventListener('dblclick', (e) => {
-    if (!e.target.closest('.win-controls')) send('maximize');
-  });
 }
 
 const PHASES = {

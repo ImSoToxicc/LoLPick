@@ -13,7 +13,7 @@
       main.pc { flex: 1; overflow-y: auto; width: 100%; }
 
       /* Barre de titre : logo + nom à gauche, boutons de fenêtre à droite (fenêtre sans cadre).
-         Toute la barre sert de poignée de déplacement ; double-clic = agrandir / restaurer. */
+         Toute la barre sert de poignée de déplacement (fenêtre à taille fixe). */
       .titlebar {
         flex: none; display: flex; align-items: center; height: 42px; padding-left: 12px;
         background: rgba(7, 11, 20, 0.95); border-bottom: 1px solid rgba(200, 170, 110, 0.15);
@@ -62,15 +62,12 @@
   </head>
   <body>
     <header class="titlebar" id="titlebar">
-      <div class="brand"><img src="/icon.svg" alt="" /><span>Lol<b>Pick</b></span></div>
+      <div class="brand"><img src="/icon.svg" alt="" /><span>LoL<b>Pick</b></span></div>
       <span class="who" id="mode"></span>
       <div class="grow"></div>
       <div class="win-controls" id="winControls" hidden>
         <button class="win-btn" data-win="minimize" title="Réduire" aria-label="Réduire">
           <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" /></svg>
-        </button>
-        <button class="win-btn" data-win="maximize" title="Agrandir" aria-label="Agrandir">
-          <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><rect x="2" y="2" width="8" height="8" rx="1.2" /></svg>
         </button>
         <button class="win-btn close" data-win="close" title="Fermer (LoLPick reste dans la zone de notification)" aria-label="Fermer">
           <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m2.5 2.5 7 7m0-7-7 7" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" /></svg>

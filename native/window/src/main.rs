@@ -1,6 +1,6 @@
 // Fenêtre de LoLPick : WebView2 dans une fenêtre sans cadre Windows, comme une app Tauri.
 // La page dessine sa propre barre de titre (logo + boutons) et pilote la fenêtre par
-// window.ipc.postMessage("drag" | "minimize" | "maximize" | "close").
+// window.ipc.postMessage("drag" | "minimize" | "close"). Taille fixe (pas de redimensionnement).
 // LoLPick (Node) la lance et lui écrit sur stdin : "show" (ramener devant) ou "close".
 // Si stdin se ferme (LoLPick arrêté), la fenêtre se ferme aussi.
 #![windows_subsystem = "windows"]
@@ -39,8 +39,10 @@ fn main() -> wry::Result<()> {
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let window = WindowBuilder::new()
         .with_title("LoLPick")
+        // Taille fixe : ni redimensionnement par les bords, ni agrandissement.
         .with_inner_size(LogicalSize::new(num("--width", 420.0), num("--height", 700.0)))
-        .with_min_inner_size(LogicalSize::new(360.0, 460.0))
+        .with_resizable(false)
+        .with_maximizable(false)
         .with_decorations(false)
         .with_undecorated_shadow(true)
         .with_window_icon(icon.clone())
@@ -96,7 +98,6 @@ fn main() -> wry::Result<()> {
                     let _ = window.drag_window();
                 }
                 "minimize" => window.set_minimized(true),
-                "maximize" => window.set_maximized(!window.is_maximized()),
                 "close" => *control_flow = ControlFlow::Exit,
                 _ => {}
             },
