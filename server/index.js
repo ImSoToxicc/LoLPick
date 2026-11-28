@@ -207,6 +207,8 @@ function start() {
   }
   refreshFirewall(true);
   startMdns({ log });
+  let clientLogWindow = 0;
+  let clientLogCount = 0;
 
   // --- Assets du client (icônes champions / sorts) via proxy en cache -----------------
   const assetCache = new Map();
@@ -391,9 +393,31 @@ function start() {
         doLaunch();
         return send(res, 200, { ok: true });
       }
-      const data = await runAction(lcu, body);
-      store.refresh('phase', 'lobby', 'search', 'session');
-      return send(res, 200, { ok: true, data: data ?? null });
+      // Chaque action est journalisée avec son résultat (diagnostic des soucis côté téléphone).
+      const { type, ...params } = body || {};
+      const t0 = Date.now();
+      const who = isLocal(req) ? 'PC' : req.socket.remoteAddress?.replace('::ffff:', '');
+      try {
+        const data = await runAction(lcu, body);
+        log(`[action] ${type} ${JSON.stringify(params)} (${who}) -> ok ${Date.now() - t0} ms`);
+        store.refresh('phase', 'lobby', 'search', 'session');
+        return send(res, 200, { ok: true, data: data ?? null });
+      } catch (e) {
+        log(`[action] ${type} ${JSON.stringify(params)} (${who}) -> ÉCHEC : ${e.message}`);
+        throw e;
+      }
+    }
+
+    // Rapports du téléphone (erreurs, appuis ignorés), limités pour ne pas noyer le journal.
+    if (p === '/api/clientlog' && req.method === 'POST') {
+      const body = await readBody(req, 4096);
+      const now = Date.now();
+      if (now - clientLogWindow > 60000) {
+        clientLogWindow = now;
+        clientLogCount = 0;
+      }
+      if (++clientLogCount <= 40) log(`[téléphone] ${JSON.stringify(body).slice(0, 400)}`);
+      return send(res, 204, '');
     }
 
     if (p === '/api/pair' && req.method === 'GET') {

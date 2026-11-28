@@ -253,7 +253,7 @@ details.more .queue-grid { margin-top: 8px; }
 .tile.sel .img { border-color: var(--teal); box-shadow: 0 0 12px rgba(10, 200, 185, 0.5); }
 .tile.sel span { color: var(--text); font-weight: 600; }
 .mode-ban .tile.sel .img { border-color: var(--enemy); box-shadow: 0 0 12px rgba(255, 77, 97, 0.5); }
-.tile.off { pointer-events: none; }
+.btn.soft-off { opacity: 0.5; }
 .tile.off .img { filter: grayscale(1) brightness(0.4); }
 .tile.off span { opacity: 0.5; }
 .tile.ally .img::after { content: ''; position: absolute; top: 4px; left: 4px; width: 9px; height: 9px; border-radius: 50%; background: var(--ally); box-shadow: 0 0 0 2px var(--bg); }

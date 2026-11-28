@@ -94,12 +94,29 @@ async function act(type, payload = {}, btn = null) {
     return j;
   } catch (e) {
     toast(e.message, 'error');
+    report('action échouée', { type, ...payload, erreur: e.message });
     throw e;
   } finally {
     btn?.classList.remove('busy');
   }
 }
 const quiet = (p) => p.catch(() => {});
+
+// Remonte au journal du PC ce qui se passe côté téléphone (erreurs, appuis ignorés) pour le diagnostic.
+function report(event, data = {}) {
+  try {
+    fetch('/api/clientlog', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ event, ...data, phase: S?.session?.timer?.phase || S?.phase }),
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    /* journal indisponible */
+  }
+}
+window.addEventListener('error', (e) => report('erreur JS', { message: e.message, source: `${e.filename}:${e.lineno}` }));
+window.addEventListener('unhandledrejection', (e) => report('promesse rejetée', { message: String(e.reason?.message || e.reason) }));
 
 function openSheet(html) {
   patch($('#sheet'), html);
@@ -327,6 +344,7 @@ const cs = {
   tiles: new Map(),
   gridVersion: -1,
   lastTurnKey: null,
+  pending: null, // { actionId, championId, at } : survol envoyé, pas encore confirmé par le client
 };
 
 const PHASE_LABEL = { PLANNING: 'Déclaration', BAN_PICK: 'Bans & choix', FINALIZATION: 'Finalisation', GAME_STARTING: 'Lancement' };
@@ -409,7 +427,11 @@ screens.cs = {
         <div class="chips" id="chips"></div>
         <div class="grid" id="grid"></div>
       </section>
-      <div class="bottom-bar action-bar" id="csActionWrap" hidden><div class="bottom-inner" id="csAction"></div></div>`;
+      <div class="bottom-bar action-bar" id="csActionWrap" hidden><div class="bottom-inner" id="csAction">
+        <div class="sel-preview"><div class="portrait" id="selPortrait"></div>
+          <div style="min-width:0"><b id="selName"></b><small id="selKind"></small></div></div>
+        <button class="btn" id="lockBtn" data-act="lock"></button>
+      </div></div>`;
     cs.tiles.clear();
     cs.gridVersion = -1;
     const input = $('#csSearch');
@@ -430,6 +452,7 @@ screens.cs = {
       cs.gameId = d.se.gameId;
       cs.planned = { ban: 0, pick: 0 };
       cs.autoHovered.clear();
+      cs.pending = null;
       cs.query = '';
       const input = $('#csSearch');
       if (input) input.value = '';
@@ -528,19 +551,29 @@ screens.cs = {
   },
 };
 
+// Sélection faite sur le téléphone mais pas encore confirmée par le client : on la garde affichée
+// quelques secondes, sinon la mise à jour suivante (antérieure au survol) l'effacerait.
+const PENDING_MS = 4000;
+function pendingFor(actionId) {
+  const p = cs.pending;
+  return p && p.actionId === actionId && Date.now() - p.at < PENDING_MS ? p.championId : 0;
+}
+
 function selectedFor(d) {
-  if (d.myCurrent) return d.myCurrent.championId || 0;
-  if (d.planning && d.mode === 'pick') return d.myCell?.intent || cs.planned.pick || 0;
+  if (d.myCurrent) return pendingFor(d.myCurrent.id) || d.myCurrent.championId || 0;
+  if (d.planning && d.mode === 'pick') return pendingFor(d.myPick?.id) || d.myCell?.intent || cs.planned.pick || 0;
   return d.mode ? cs.planned[d.mode] || 0 : 0;
 }
 
-function isAvailable(id, mode, d, s) {
-  if (d.banned.has(id)) return false;
-  if (d.picked.has(id) && d.myCell?.championId !== id) return false;
-  if (mode === 'pick' && s.pickable?.length && !s.pickable.includes(id)) return false;
-  if (mode === 'ban' && s.bannable?.length && !s.bannable.includes(id)) return false;
-  return true;
+// null si le champion est sélectionnable, sinon la raison (affichée au toucher).
+function unavailableReason(id, mode, d, s) {
+  if (d.banned.has(id)) return 'déjà banni';
+  if (d.picked.has(id) && d.myCell?.championId !== id) return 'déjà choisi';
+  if (mode === 'pick' && s.pickable?.length && !s.pickable.includes(id)) return 'indisponible (non possédé ?)';
+  if (mode === 'ban' && s.bannable?.length && !s.bannable.includes(id)) return 'ne peut pas être banni';
+  return null;
 }
+const isAvailable = (id, mode, d, s) => !unavailableReason(id, mode, d, s);
 
 function renderChips() {
   patch($('#chips'), CLASSES.map(([k, label]) => `<button class="chip ${cs.filter === k ? 'on' : ''}" data-act="chip" data-k="${k}">${label}</button>`).join(''));
@@ -603,38 +636,47 @@ function updateTiles(d, s) {
   }
 }
 
+// La barre d'action garde les mêmes éléments (bouton compris) : seuls leurs contenus changent.
+// Remplacer le bouton à chaque mise à jour du client faisait perdre les appuis.
 function renderActionBar(d, s) {
   const wrap = $('#csActionWrap');
-  const sel = selectedFor(d);
   if (!d.myCurrent) {
     wrap.hidden = true;
     return;
   }
   wrap.hidden = false;
+  const sel = selectedFor(d);
   const isBan = d.myCurrent.type === 'ban';
-  const okSel = sel && isAvailable(sel, d.myCurrent.type, d, s);
-  patch(
-    $('#csAction'),
-    `<div class="sel-preview"><div class="portrait">${sel ? `<img src="${champIcon(sel)}" alt="">` : ''}</div>
-      <div style="min-width:0"><b>${sel ? esc(champName(sel)) : 'Aucun champion'}</b><small>${isBan ? 'Ban' : 'Choix'}</small></div></div>
-     <button class="btn ${isBan ? 'danger' : 'primary'}" data-act="lock" ${okSel ? '' : 'disabled'}>${isBan ? 'Bannir' : 'Verrouiller'}</button>`,
-  );
-  wrap.classList.add('action-bar');
+  const okSel = !!sel && isAvailable(sel, d.myCurrent.type, d, s);
+  patch($('#selPortrait'), sel ? `<img src="${champIcon(sel)}" alt="">` : '');
+  $('#selName').textContent = sel ? champName(sel) : 'Touche un champion';
+  $('#selKind').textContent = isBan ? 'Ban' : 'Choix';
+  const btn = $('#lockBtn');
+  btn.className = `btn ${isBan ? 'danger' : 'primary'}${okSel ? '' : ' soft-off'}`;
+  btn.textContent = isBan ? 'Bannir' : 'Verrouiller';
 }
 
 function onChampTap(id) {
   const d = screens.cs.d;
-  if (!d?.mode || !S) return;
-  if (!isAvailable(id, d.mode, d, S)) return;
+  if (!d?.mode || !S) return report('tap ignoré', { id, raison: 'aucune action en cours' });
+  const why = unavailableReason(id, d.mode, d, S);
+  if (why) {
+    toast(`${champName(id)} : ${why}`, 'error');
+    return report('tap ignoré', { id, mode: d.mode, raison: why });
+  }
   if (d.myCurrent) {
     // Survol immédiat (visible par l'équipe), verrouillage via le bouton.
-    d.myCurrent.championId = id;
+    const actionId = d.myCurrent.id;
+    cs.pending = { actionId, championId: id, at: Date.now() };
     updateTiles(d, S);
     renderActionBar(d, S);
-    quiet(act('hover', { actionId: d.myCurrent.id, championId: id }));
+    act('hover', { actionId, championId: id }).catch(() => {
+      if (cs.pending?.actionId === actionId) cs.pending = null;
+      if (S) screens.cs.update(S);
+    });
   } else if (d.planning && d.mode === 'pick' && d.myPick) {
     cs.planned.pick = id;
-    if (d.myCell) d.myCell.intent = id;
+    cs.pending = { actionId: d.myPick.id, championId: id, at: Date.now() };
     updateTiles(d, S);
     quiet(act('hover', { actionId: d.myPick.id, championId: id }));
   } else {
@@ -903,8 +945,13 @@ document.addEventListener('click', async (e) => {
       return applyGridFilter();
     case 'lock': {
       const d = screens.cs.d;
-      if (!d?.myCurrent) return;
+      if (!d?.myCurrent) return report('verrouillage ignoré', { raison: "ce n'est pas mon tour" });
       const champ = selectedFor(d);
+      const why = champ ? unavailableReason(champ, d.myCurrent.type, d, S) : 'aucun champion sélectionné';
+      if (why) {
+        toast(champ ? `${champName(champ)} : ${why}` : 'Touche d’abord un champion dans la liste', 'error');
+        return report('verrouillage ignoré', { champ, raison: why });
+      }
       return quiet(act('lock', { actionId: d.myCurrent.id, championId: champ }, el).then(() => vibrate(60)));
     }
     case 'spells':
