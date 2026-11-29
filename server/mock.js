@@ -292,8 +292,6 @@ export class MockLcu extends EventEmitter {
         return ok(this.session);
       case 'GET /lol-champ-select/v1/pickable-champion-ids':
         return ok(this.session ? [...OWNED] : []);
-      case 'GET /lol-champ-select/v1/bannable-champion-ids':
-        return ok(this.session ? CHAMPS.map((c) => c[0]) : []);
       case 'GET /lol-game-data/assets/v1/champion-summary.json':
         return ok([
           { id: -1, name: 'Aucun', alias: 'None', squarePortraitPath: '/lol-game-data/assets/v1/champion-icons/-1.png', roles: [] },
@@ -400,14 +398,8 @@ export class MockLcu extends EventEmitter {
         this._pushSession();
         return ok();
       }
-      if (method === 'POST' && m[2]) {
-        if (!a.isInProgress) return bad("ce n'est pas ton tour");
-        if (!a.championId && a.type === 'pick') return bad('aucun champion');
-        // Comme le vrai client en classée (constaté en partie) : 204 sans verrouiller les picks.
-        if (process.env.LOLPICK_MOCK_SILENT_COMPLETE && a.type === 'pick') return ok();
-        this._complete(a, a.championId);
-        return ok();
-      }
+      // Comme le vrai client (constaté en partie, ban et pick) : 204 sans rien verrouiller.
+      if (method === 'POST' && m[2]) return ok();
     }
     return notFound();
   }

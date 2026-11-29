@@ -16,7 +16,6 @@ const SUBSCRIPTIONS = [
   '/lol-matchmaking/v1/ready-check',
   '/lol-champ-select/v1/session',
   '/lol-champ-select/v1/pickable-champion-ids',
-  '/lol-champ-select/v1/bannable-champion-ids',
   '/lol-summoner/v1/current-summoner',
 ].map((p) => 'OnJsonApiEvent' + p.replaceAll('/', '_'));
 

@@ -11,7 +11,7 @@ Télécommande mobile du client League of Legends. `LoLPick.exe` tourne sur le P
 - **lancer / annuler** la recherche (chrono + temps estimé) ;
 - **accepter / refuser** la partie trouvée (vibration + bip) ;
 - suivre **toute la champ select** : phase, minuteur, bans des deux équipes, picks, survols, intentions des alliés, rôles, sorts ;
-- **bannir** et **choisir** un champion (recherche, filtres par classe, favoris par appui long). Un ban / pick préparé à l'avance est survolé automatiquement quand ton tour arrive ;
+- **bannir** et **choisir** un champion (recherche, filtres par classe, favoris par appui long). Un ban / pick préparé à l'avance est survolé automatiquement quand ton tour arrive. Ban : tout champion pas encore banni. Pick : ni banni, ni déjà pris, et possédé (la rotation gratuite n'est proposée qu'hors classée) ;
 - changer ses **sorts d'invocateur** ; banc et relance en ARAM ;
 - **Rejouer** en fin de partie.
 
@@ -32,7 +32,7 @@ Relancer l'exe alors qu'il tourne déjà rouvre simplement sa fenêtre. Le bouto
 
 Bon à savoir :
 
-- Lancer League passe par le Riot Client. S'il demande de se connecter, il faut le faire sur le PC.
+- Lancer League passe par le Riot Client, sans avoir à cliquer sur *Jouer* : qu'il soit fermé, en arrière-plan ou ouvert, LoLPick le démarre puis lui demande de lancer League. Il faut que la connexion au Riot Client soit mémorisée (« Rester connecté ») ; s'il demande de se connecter, il faut le faire sur le PC.
 - Taille : ~89 Mo, presque entièrement le moteur Node.js embarqué.
 
 ## Compatibilité
@@ -44,7 +44,7 @@ Ce qui s'adapte tout seul au PC :
 | Point | Comment |
 | --- | --- |
 | Dossier de League (C:, D:, autre disque, dossier perso) | lu dans les métadonnées du Riot Client (`C:\ProgramData\Riot Games`), sinon emplacements par défaut, sinon ligne de commande du client en cours |
-| Lancement de League | chemin du Riot Client lu dans `RiotClientInstalls.json` |
+| Lancement de League | chemin du Riot Client lu dans `RiotClientInstalls.json` (sinon emplacements par défaut), puis demande de lancement à son API locale (identifiants lus dans son `lockfile`, `%LOCALAPPDATA%\Riot Games\Riot Client\Config`) |
 | Fenêtre PC | fenêtre native sans cadre (WebView2, présent sur Windows 10/11) avec sa propre barre de titre ; si WebView2 manque : Edge, Chrome, Brave ou Vivaldi en mode application, à défaut un onglet du navigateur par défaut |
 | Pare-feu Windows | vérifié à chaque ouverture de la fenêtre ; bouton *Autoriser LoLPick* si le téléphone risque d'être bloqué (Wi-Fi classé « Public », clic sur *Annuler* à la 1re demande…) |
 | Adresse IP du PC qui change | nom fixe `lolpick.local` annoncé sur le réseau (mDNS) ; l'adresse IP reste l'accès de secours |
@@ -107,18 +107,21 @@ npm run build    # -> dist/LoLPick.exe
 - `server/lcu.js` : trouve le port et le mot de passe du client (`lockfile` du dossier League, sinon ligne de commande de `LeagueClientUx.exe`), requêtes REST en HTTPS local, WebSocket d'événements.
 - `server/state.js` : état agrégé (phase, lobby, file, ready check, champ select), mis à jour par les événements du client avec un sondage de secours toutes les 2 s ; champions, sorts et files lus dans le client, dans sa langue.
 - `server/actions.js` : actions autorisées depuis le téléphone (liste blanche).
-- `server/launcher.js` : lancement de League via le Riot Client, ouverture de la fenêtre PC (fenêtre native ou navigateur de secours).
+- `server/launcher.js` : lancement de League via le Riot Client (et son API locale si les arguments de lancement sont ignorés), ouverture de la fenêtre PC (fenêtre native ou navigateur de secours).
 - `native/window/` : fenêtre sans cadre en Rust (tao + wry, les briques de Tauri) : WebView2 + barre de titre dessinée par la page (`window.ipc`). Compilée par `npm run build` et embarquée dans l'exe (~0,5 Mo), extraite au lancement dans `%LOCALAPPDATA%\LoLPick\bin`.
 - `server/tray.js` : icône de la zone de notification (script PowerShell WinForms lancé en arrière-plan, sans module natif).
 - `server/firewall.js` : vérification des règles du pare-feu Windows pour l'exe, correction via une demande administrateur (UAC).
 - `server/mdns.js` : annonce du nom fixe `lolpick.local` sur le réseau local.
 - `server/winpaths.js` : chemins indépendants du PC (outils système, dossiers League et Riot Client).
-- `server/mock.js` : client simulé du mode démo (démarre « fermé », le bouton « Lancer League » le connecte).
+- `server/mock.js` : client simulé du mode démo (démarre « fermé », le bouton « Lancer League » le connecte ; comme le vrai client, il ignore `…/complete`).
 - `public/index.html`, `app.js`, `app.css` : interface téléphone. `public/pc.html`, `pc.js` : fenêtre PC.
-- `scripts/extract-role-icons.mjs` : extrait les icônes de rôles officielles des archives `.wad` du client installé (déjà intégrées dans `public/app.js`).
 - `assets/icon.ico` : icône de l'exe.
 
-Endpoints LCU utilisés : `/lol-gameflow/v1/*`, `/lol-lobby/v2/lobby*` (création, rôles, recherche, play-again), `/lol-matchmaking/v1/search`, `/lol-matchmaking/v1/ready-check/{accept,decline}`, `/lol-champ-select/v1/session*` (actions, my-selection, banc, relance), `/lol-game-data/assets/*`, `/lol-game-queues/v1/queues`, `/lol-summoner/v1/*`.
+Endpoints LCU utilisés : `/lol-gameflow/v1/*`, `/lol-lobby/v2/lobby*` (création, rôles, recherche, play-again), `/lol-matchmaking/v1/search`, `/lol-matchmaking/v1/ready-check/{accept,decline}`, `/lol-champ-select/v1/session*` (actions, my-selection, banc, relance), `/lol-champ-select/v1/pickable-champion-ids`, `/lol-champions/v1/owned-champions-minimal`, `/lol-game-data/assets/*`, `/lol-game-queues/v1/queues`, `/lol-summoner/v1/*`.
+
+Verrouillage (ban / pick) : le client répond 204 à `POST …/actions/{id}/complete` sans rien verrouiller ; LoLPick utilise `PATCH …/actions/{id}` avec `completed: true` et vérifie l'action ensuite.
+
+API du Riot Client (lancement) : `GET /rso-auth/v1/authorization` (prêt et connecté), `POST /product-launcher/v1/products/league_of_legends/patchlines/live` (bouton *Jouer*).
 
 ---
 

@@ -11,7 +11,6 @@ const EVENT_ROUTES = [
   ['/lol-matchmaking/v1/ready-check', ['search']],
   ['/lol-champ-select/v1/session', ['session']],
   ['/lol-champ-select/v1/pickable-champion-ids', ['pickable']],
-  ['/lol-champ-select/v1/bannable-champion-ids', ['bannable']],
   ['/lol-summoner/v1/current-summoner', ['me']],
 ];
 
@@ -20,7 +19,7 @@ const PHASE_RESOURCES = {
   Lobby: ['lobby', 'search'],
   Matchmaking: ['lobby', 'search'],
   ReadyCheck: ['search'],
-  ChampSelect: ['session', 'pickable', 'bannable', 'gameflow'],
+  ChampSelect: ['session', 'pickable', 'gameflow'],
   GameStart: ['gameflow'],
   InProgress: ['gameflow'],
 };
@@ -34,7 +33,6 @@ const blank = () => ({
   session: null,
   gameflow: null,
   pickable: [],
-  bannable: [],
   staticVersion: 0,
 });
 
@@ -208,8 +206,6 @@ export class StateStore extends EventEmitter {
         const g = await this._get('/lol-gameflow/v1/session');
         return [['pickable', g?.gameData?.queue?.isRanked ? await this._ownedOnly(ids) : ids]];
       }
-      case 'bannable':
-        return [['bannable', (await this._get('/lol-champ-select/v1/bannable-champion-ids')) || []]];
       case 'gameflow': {
         const g = await this._get('/lol-gameflow/v1/session');
         const q = g?.gameData?.queue;

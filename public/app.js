@@ -26,8 +26,8 @@ const queueName = (id) => queueById.get(id)?.name || QUEUE_FALLBACK[id] || (id ?
 
 const ROLES = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY', 'FILL'];
 const ROLE_NAMES = { TOP: 'Haut', JUNGLE: 'Jungle', MIDDLE: 'Milieu', BOTTOM: 'Bas', UTILITY: 'Support', FILL: 'Remplissage', UNSELECTED: '—' };
-// Icônes officielles du client (rcp-fe-lol-static-assets/svg/position-*.svg, extraites par
-// scripts/extract-role-icons.mjs), recolorées en currentColor. Remplissage et « non choisi »
+// Icônes officielles du client (rcp-fe-lol-static-assets/svg/position-*.svg, extraites des
+// archives .wad du client), recolorées en currentColor. Remplissage et « non choisi »
 // reproduisent les icônes du sélecteur de rôles du salon (rcp-fe-lol-parties).
 const FILL_BAR = '4,17 6.5,14.6 27.5,14.6 30,17 27.5,19.4 6.5,19.4';
 const ROLE_SVG = {

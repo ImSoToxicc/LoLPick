@@ -10,6 +10,7 @@ const existsOr = (p, fallback) => (fs.existsSync(p) ? p : fallback);
 export const POWERSHELL = existsOr(sys32('WindowsPowerShell', 'v1.0', 'powershell.exe'), 'powershell.exe');
 export const REG = existsOr(sys32('reg.exe'), 'reg.exe');
 export const EXPLORER = existsOr(path.join(SYSTEM_ROOT, 'explorer.exe'), 'explorer.exe');
+export const TASKLIST = existsOr(sys32('tasklist.exe'), 'tasklist.exe');
 
 const RIOT_DATA = path.join(process.env.ProgramData || 'C:\\ProgramData', 'Riot Games');
 
@@ -57,5 +58,7 @@ export function findRiotClient() {
     candidates.push(installs.rc_default, installs.rc_live, ...Object.values(installs.associated_client || {}), ...Object.values(installs.patchlines || {}));
   }
   for (const drive of ['C', 'D', 'E', 'F', 'G']) candidates.push(`${drive}:\\Riot Games\\Riot Client\\RiotClientServices.exe`);
+  const pf = process.env.ProgramFiles || 'C:\\Program Files';
+  candidates.push(path.join(pf, 'Riot Games', 'Riot Client', 'RiotClientServices.exe'));
   return candidates.filter(Boolean).map((p) => path.normalize(p)).find((p) => fs.existsSync(p)) || null;
 }

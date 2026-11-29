@@ -305,7 +305,7 @@ function start() {
     if (MOCK) lcu.launch();
     else {
       try {
-        launchLeague();
+        launchLeague({ log });
       } catch (e) {
         throw new HttpError(400, e.message);
       }
@@ -313,7 +313,7 @@ function start() {
     log('[app] lancement de League of Legends');
     store.setApp({ launching: true });
     clearTimeout(launchTimer);
-    launchTimer = setTimeout(() => store.setApp({ launching: false }), 120000);
+    launchTimer = setTimeout(() => store.setApp({ launching: false }), 180000); // = délai de launchLeague
   }
 
   // --- Pare-feu Windows (vérifié au démarrage et à chaque ouverture de la fenêtre PC) --------
