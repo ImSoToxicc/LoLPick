@@ -403,6 +403,8 @@ export class MockLcu extends EventEmitter {
       if (method === 'POST' && m[2]) {
         if (!a.isInProgress) return bad("ce n'est pas ton tour");
         if (!a.championId && a.type === 'pick') return bad('aucun champion');
+        // Comme le vrai client en classée (constaté en partie) : 204 sans verrouiller les picks.
+        if (process.env.LOLPICK_MOCK_SILENT_COMPLETE && a.type === 'pick') return ok();
         this._complete(a, a.championId);
         return ok();
       }

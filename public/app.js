@@ -101,6 +101,7 @@ async function act(type, payload = {}, btn = null) {
   }
 }
 const quiet = (p) => p.catch(() => {});
+let lockInFlight = false;
 
 // Remonte au journal du PC ce qui se passe côté téléphone (erreurs, appuis ignorés) pour le diagnostic.
 function report(event, data = {}) {
@@ -115,7 +116,11 @@ function report(event, data = {}) {
     /* journal indisponible */
   }
 }
-window.addEventListener('error', (e) => report('erreur JS', { message: e.message, source: `${e.filename}:${e.lineno}` }));
+window.addEventListener('error', (e) => {
+  // « Script error. » sans fichier : script d'une autre origine (extension, navigateur), illisible et hors LoLPick.
+  if (!e.filename && /^Script error\.?$/.test(e.message || '')) return;
+  report('erreur JS', { message: e.message, source: `${e.filename}:${e.lineno}` });
+});
 window.addEventListener('unhandledrejection', (e) => report('promesse rejetée', { message: String(e.reason?.message || e.reason) }));
 
 function openSheet(html) {
@@ -576,11 +581,17 @@ function selectedFor(d) {
 }
 
 // null si le champion est sélectionnable, sinon la raison (affichée au toucher).
+// Règles (recalculées à chaque mise à jour de la session) :
+// - ban : tout champion qui n'est pas déjà banni ;
+// - pick : ni banni, ni déjà choisi, et possédé (ou gratuit cette semaine).
 function unavailableReason(id, mode, d, s) {
   if (d.banned.has(id)) return 'déjà banni';
+  if (mode === 'ban') return null;
   if (d.picked.has(id) && d.myCell?.championId !== id) return 'déjà choisi';
-  if (mode === 'pick' && s.pickable?.length && !s.pickable.includes(id)) return 'indisponible (non possédé ?)';
-  if (mode === 'ban' && s.bannable?.length && !s.bannable.includes(id)) return 'ne peut pas être banni';
+  // pickable-champion-ids : champions possédés + rotation gratuite. Le client peut renvoyer [-1]
+  // pour dire « tous » : une liste vide ou contenant -1 ne restreint rien.
+  const list = s.pickable;
+  if (mode === 'pick' && list?.length && !list.includes(-1) && !list.includes(id)) return 'non possédé';
   return null;
 }
 const isAvailable = (id, mode, d, s) => !unavailableReason(id, mode, d, s);
@@ -662,8 +673,8 @@ function renderActionBar(d, s) {
   $('#selName').textContent = sel ? champName(sel) : 'Touche un champion';
   $('#selKind').textContent = isBan ? 'Ban' : 'Choix';
   const btn = $('#lockBtn');
-  btn.className = `btn ${isBan ? 'danger' : 'primary'}${okSel ? '' : ' soft-off'}`;
-  btn.textContent = isBan ? 'Bannir' : 'Verrouiller';
+  btn.className = `btn ${isBan ? 'danger' : 'primary'}${okSel ? '' : ' soft-off'}${lockInFlight ? ' busy' : ''}`;
+  btn.textContent = lockInFlight ? (isBan ? 'Bannissement…' : 'Verrouillage…') : isBan ? 'Bannir' : 'Verrouiller';
 }
 
 function onChampTap(id) {
@@ -968,7 +979,18 @@ document.addEventListener('click', async (e) => {
         toast(champ ? `${champName(champ)} : ${why}` : 'Touche d’abord un champion dans la liste', 'error');
         return report('verrouillage ignoré', { champ, raison: why });
       }
-      return quiet(act('lock', { actionId: d.myCurrent.id, championId: champ }, el).then(() => vibrate(60)));
+      // Un seul verrouillage à la fois : le serveur vérifie le résultat (jusqu'à quelques secondes).
+      if (lockInFlight) return;
+      lockInFlight = true;
+      el.textContent = d.myCurrent.type === 'ban' ? 'Bannissement…' : 'Verrouillage…';
+      return quiet(
+        act('lock', { actionId: d.myCurrent.id, championId: champ }, el)
+          .then(() => vibrate(60))
+          .finally(() => {
+            lockInFlight = false;
+            if (S) screens.cs.update(S);
+          }),
+      );
     }
     case 'spells':
       return openSpells(Number(el.dataset.slot));

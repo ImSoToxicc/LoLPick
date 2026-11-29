@@ -180,7 +180,8 @@ export class LcuClient extends EventEmitter {
           headers: {
             Authorization: this._authHeader(creds),
             Accept: raw ? '*/*' : 'application/json',
-            ...(payload ? { 'Content-Type': 'application/json', 'Content-Length': payload.length } : {}),
+            // Content-Length explicite, même sans corps.
+            ...(payload ? { 'Content-Type': 'application/json', 'Content-Length': payload.length } : { 'Content-Length': 0 }),
           },
         },
         (res) => {

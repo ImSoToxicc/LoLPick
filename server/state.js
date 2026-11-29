@@ -101,7 +101,12 @@ export class StateStore extends EventEmitter {
     if (!this.lcu.connected) return;
     this.refresh('phase', ...(PHASE_RESOURCES[this.s.phase] || []));
     if (!this.s.me) this.refresh('me');
-    if (!this.static.champions.length) this._loadStatic();
+    // Juste après le démarrage du client, certains services (files, sorts) répondent vide :
+    // on recharge tant qu'il manque quelque chose, au plus toutes les 10 s.
+    const st = this.static;
+    if ((!st.champions.length || !st.queues.length || !st.spells.length) && Date.now() - (this.staticAt || 0) > 10000) {
+      this._loadStatic();
+    }
   }
 
   // Recharge groupée (anti-rebond) des ressources demandées.
@@ -299,6 +304,7 @@ export class StateStore extends EventEmitter {
   async _loadStatic() {
     if (this.loadingStatic || !this.lcu.connected) return;
     this.loadingStatic = true;
+    this.staticAt = Date.now();
     try {
       const [champs, spells, queues] = await Promise.all([
         this._get('/lol-game-data/assets/v1/champion-summary.json'),
