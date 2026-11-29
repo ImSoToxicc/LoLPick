@@ -113,8 +113,10 @@ if (/co-authored-by/i.test(git('log', '-1', '--format=%B'))) fail('le dernier co
 if (!fs.existsSync(EXE)) fail('dist/LoLPick.exe absent : npm run build');
 const exeVersion = execFileSync('powershell.exe', ['-NoProfile', '-Command', `(Get-Item '${EXE}').VersionInfo.FileVersion`], { encoding: 'utf8' }).trim();
 if (exeVersion !== version) fail(`l’exe est en ${exeVersion}, package.json en ${version} : npm run build`);
-const lastSource = Number(git('log', '-1', '--format=%ct', '--', 'server', 'public', 'native', 'assets', 'scripts/build-exe.mjs', 'package.json')) * 1000;
-if (fs.statSync(EXE).mtimeMs < lastSource) fail('l’exe est plus ancien que le dernier changement de code : npm run build');
+// Fichiers qui entrent dans l'exe (dates des fichiers et non des commits : on compile avant de commiter).
+const sources = git('ls-files', 'server', 'public', 'native/window/src', 'native/window/Cargo.toml', 'assets', 'scripts/build-exe.mjs', 'package.json').split('\n');
+const newest = sources.reduce((a, f) => (fs.statSync(path.join(ROOT, f)).mtimeMs > a.t ? { f, t: fs.statSync(path.join(ROOT, f)).mtimeMs } : a), { f: '', t: 0 });
+if (fs.statSync(EXE).mtimeMs < newest.t) fail(`l’exe est plus ancien que ${newest.f} : npm run build`);
 ok(`exe ${version} à jour`);
 
 for (const repo of [PRIVATE, PUBLIC]) {
