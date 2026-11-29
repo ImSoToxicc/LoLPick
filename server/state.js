@@ -203,8 +203,11 @@ export class StateStore extends EventEmitter {
       }
       case 'session':
         return [['session', this._trimSession(await this._get('/lol-champ-select/v1/session'))]];
-      case 'pickable':
-        return [['pickable', (await this._get('/lol-champ-select/v1/pickable-champion-ids')) || []]];
+      case 'pickable': {
+        const ids = (await this._get('/lol-champ-select/v1/pickable-champion-ids')) || [];
+        const g = await this._get('/lol-gameflow/v1/session');
+        return [['pickable', g?.gameData?.queue?.isRanked ? await this._ownedOnly(ids) : ids]];
+      }
       case 'bannable':
         return [['bannable', (await this._get('/lol-champ-select/v1/bannable-champion-ids')) || []]];
       case 'gameflow': {
@@ -216,6 +219,22 @@ export class StateStore extends EventEmitter {
       default:
         return undefined;
     }
+  }
+
+  // En classée, la rotation gratuite n'est pas jouable : on ne garde que les champions possédés
+  // (liste mise en cache 1 min). Si la liste des possédés est illisible ou que le résultat serait
+  // vide, on garde celle du client plutôt que de bloquer tous les picks.
+  async _ownedOnly(ids) {
+    if (!this.owned || Date.now() - this.owned.at > 60000) {
+      const list = (await this._get('/lol-champions/v1/owned-champions-minimal')) || [];
+      this.owned = { at: Date.now(), ids: new Set(list.filter((c) => c?.ownership?.owned === true).map((c) => c.id)) };
+    }
+    const owned = this.owned.ids;
+    if (!owned.size) return ids;
+    const out = ids.includes(-1) ? [...owned] : ids.filter((id) => owned.has(id));
+    const msg = `[state] classée : ${out.length} champions jouables (possédés) sur ${ids.includes(-1) ? 'tous' : ids.length} proposés par le client`;
+    if (msg !== this.lastOwnedMsg) this.log((this.lastOwnedMsg = msg));
+    return out.length ? out : ids;
   }
 
   // Nom d'invocateur (cache) ; lance la recherche si inconnu puis rediffuse.

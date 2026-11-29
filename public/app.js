@@ -583,12 +583,13 @@ function selectedFor(d) {
 // null si le champion est sélectionnable, sinon la raison (affichée au toucher).
 // Règles (recalculées à chaque mise à jour de la session) :
 // - ban : tout champion qui n'est pas déjà banni ;
-// - pick : ni banni, ni déjà choisi, et possédé (ou gratuit cette semaine).
+// - pick : ni banni, ni déjà choisi, et jouable (possédé ; en partie normale, aussi la rotation gratuite,
+//   jamais en classée : le serveur filtre la liste).
 function unavailableReason(id, mode, d, s) {
   if (d.banned.has(id)) return 'déjà banni';
   if (mode === 'ban') return null;
   if (d.picked.has(id) && d.myCell?.championId !== id) return 'déjà choisi';
-  // pickable-champion-ids : champions possédés + rotation gratuite. Le client peut renvoyer [-1]
+  // pickable : champions jouables dans cette file (voir StateStore._ownedOnly). Le client peut renvoyer [-1]
   // pour dire « tous » : une liste vide ou contenant -1 ne restreint rien.
   const list = s.pickable;
   if (mode === 'pick' && list?.length && !list.includes(-1) && !list.includes(id)) return 'non possédé';
