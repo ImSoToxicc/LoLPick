@@ -8,7 +8,7 @@ Télécommande mobile du client League of Legends. `LoLPick.exe` tourne sur le P
 
 - **lancer League** à distance s'il est fermé ;
 - choisir le mode de jeu et ses **2 rôles** (icônes officielles du client) ;
-- **lancer / annuler** la recherche (chrono + temps estimé) ;
+- **lancer / annuler** la recherche (chrono + temps estimé) ; l'écran du téléphone reste allumé de la recherche à la fin de la champ select (vidéo noire muette en boucle : l'API Wake Lock exige HTTPS), pour ne pas rater la partie trouvée ;
 - **accepter / refuser** la partie trouvée (vibration + bip) ;
 - suivre **toute la champ select** : phase, minuteur, bans des deux équipes, picks, survols, intentions des alliés, rôles, sorts ;
 - **bannir** et **choisir** un champion (recherche, filtre par poste comme dans le client, favoris en tête de liste par appui long). Un ban / pick préparé à l'avance est survolé automatiquement quand ton tour arrive. Ban : tout champion pas encore banni. Pick : ni banni, ni déjà pris, et possédé (la rotation gratuite n'est proposée qu'hors classée) ;

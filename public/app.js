@@ -150,6 +150,59 @@ function beep() {
     }
   } catch { /* audio bloqué tant que l'utilisateur n'a pas touché la page */ }
 }
+// Anti-veille : écran du téléphone gardé allumé pendant la file, la partie trouvée et la sélection
+// des champions. En veille, la page est coupée du PC : elle ne peut ni sonner ni accepter la partie.
+// L'API Wake Lock n'existe qu'en HTTPS (ou sur le PC lui-même) ; LoLPick est servi en http:// sur le
+// réseau local, d'où le repli éprouvé : une vidéo noire et muette lue en boucle, que ni Android ni
+// iPhone n'interrompent par la mise en veille. Lue depuis un blob : Safari exige sinon que le serveur
+// gère les requêtes partielles (Range).
+const awake = { want: false, lock: null, video: null, active: false };
+function setAwakeActive() {
+  const active = !!awake.lock || (!!awake.video && !awake.video.paused);
+  if (active !== awake.active) {
+    awake.active = active;
+    if (current === 'queue') screens.queue.update(S);
+  }
+}
+async function wakeNow() {
+  if (!awake.want || document.visibilityState !== 'visible') return;
+  if ('wakeLock' in navigator && window.isSecureContext) {
+    if (awake.lock) return;
+    try {
+      awake.lock = await navigator.wakeLock.request('screen');
+      awake.lock.addEventListener('release', () => { awake.lock = null; setAwakeActive(); });
+      return setAwakeActive();
+    } catch { /* refusé (batterie faible…) : repli sur la vidéo */ }
+  }
+  if (!awake.video) {
+    const v = Object.assign(document.createElement('video'), { muted: true, loop: true, playsInline: true });
+    v.setAttribute('muted', '');
+    v.setAttribute('playsinline', '');
+    v.className = 'awake-video';
+    v.setAttribute('aria-hidden', 'true');
+    ['playing', 'pause'].forEach((t) => v.addEventListener(t, setAwakeActive));
+    v.addEventListener('ended', () => awake.want && v.play().catch(() => {}));
+    document.body.append(v);
+    awake.video = v;
+    try {
+      v.src = URL.createObjectURL(await (await fetch('/awake.mp4')).blob());
+    } catch { return; }
+  }
+  if (awake.video.paused) awake.video.play().catch(() => { /* attend un appui sur l'écran */ });
+}
+function keepAwake(on) {
+  if (on === awake.want) return;
+  awake.want = on;
+  if (on) return wakeNow();
+  awake.lock?.release().catch(() => {});
+  awake.lock = null;
+  awake.video?.pause();
+  setAwakeActive();
+}
+document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && wakeNow());
+// Sans appui préalable, certains téléphones (iPhone en mode économie d'énergie) refusent la lecture.
+document.addEventListener('pointerdown', () => awake.want && !awake.active && wakeNow(), true);
+
 // Débloque l'audio au premier contact.
 document.addEventListener('pointerdown', () => { if (!audioCtx) try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch {} }, { once: true });
 
@@ -277,7 +330,8 @@ screens.queue = {
       <div class="q-est" id="qEst" style="margin-top:-8px"></div>
       <div class="q-name" id="qName" style="margin-top:14px"></div>
       <div class="q-roles" id="qRoles"></div>
-      <div class="errors" id="qErr"></div></div>
+      <div class="errors" id="qErr"></div>
+      <div class="q-awake" id="qAwake"></div></div>
       <div class="bottom-bar"><div class="bottom-inner"><button class="btn ghost danger block" data-act="stopQueue">Annuler la recherche</button></div></div>`;
   },
   update(s) {
@@ -291,6 +345,9 @@ screens.queue = {
       $('#qErr'),
       errs.map((e) => `<div class="error-item">${esc(e.message || e.type)}${e.penaltyTimeRemaining ? ` — ${fmt(e.penaltyTimeRemaining)}` : ''}</div>`).join(''),
     );
+    const aw = $('#qAwake');
+    aw.textContent = awake.active ? 'Écran maintenu allumé jusqu’à la partie' : 'Touche l’écran pour le garder allumé pendant la recherche';
+    aw.classList.toggle('on', awake.active);
     this.tick();
   },
   tick() {
@@ -829,6 +886,7 @@ function render() {
     window.scrollTo(0, 0);
     if (sheetState && key !== 'cs') closeSheet();
   }
+  keepAwake(key === 'queue' || key === 'ready' || key === 'cs');
   if (S) screens[key].update?.(S);
   if (sheetState?.kind === 'spells') renderSpellSheet();
 
