@@ -17,7 +17,7 @@ Télécommande mobile du client League of Legends. `LoLPick.exe` tourne sur le P
 
 ## Utiliser
 
-1. Récupère `LoLPick.exe` (onglet *Releases* du dépôt, ou `npm run build` → `dist\LoLPick.exe`) et double-clique dessus. Un seul fichier, rien à installer : il peut être copié sur une clé USB ou un autre PC Windows.
+1. Récupère `LoLPick.exe` (dépôt public de téléchargement [ImSoToxicc/LoLPick-releases](https://github.com/ImSoToxicc/LoLPick-releases/releases/latest), ou `npm run build` → `dist\LoLPick.exe`) et double-clique dessus. Un seul fichier, rien à installer : il peut être copié sur une clé USB ou un autre PC Windows.
 2. La fenêtre LoLPick s'ouvre. Sur le téléphone (même Wi-Fi), scanne le QR code ou tape l'adresse affichée, du type `http://192.168.1.20:8787`. C'est tout : pas de compte, pas de code.
    - Si la fenêtre affiche un encadré **Pare-feu Windows**, clique sur *Autoriser LoLPick* (Windows demande les droits administrateur) : sans ça le téléphone ne peut pas joindre le PC.
    - Le téléphone propose ensuite de passer sur **`http://lolpick.local:8787`** : c'est ce lien qu'il faut mettre en favori / sur l'écran d'accueil, il reste valable quand la box change l'adresse IP du PC.
