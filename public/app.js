@@ -346,6 +346,7 @@ const cs = {
   autoHovered: new Set(),
   query: '',
   filter: 'all',
+  pos: null, // filtre par poste (TOP…UTILITY), comme le client ; null = tous
   tiles: new Map(),
   gridVersion: -1,
   lastTurnKey: null,
@@ -442,6 +443,7 @@ screens.cs = {
       <section class="card" id="picker">
         <div class="picker-head"><h2 id="pickerTitle">Champions</h2><span class="planned" id="pickerPlanned"></span></div>
         <div class="search"><input id="csSearch" type="search" placeholder="Rechercher un champion…" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"></div>
+        <div class="pos-filter" id="posFilter"></div>
         <div class="chips" id="chips"></div>
         <div class="grid" id="grid"></div>
       </section>
@@ -597,7 +599,13 @@ function unavailableReason(id, mode, d, s) {
 }
 const isAvailable = (id, mode, d, s) => !unavailableReason(id, mode, d, s);
 
+const POSITIONS = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY'];
+
 function renderChips() {
+  // Postes : seulement si le client les fournit (sinon le filtre masquerait tout).
+  const pos = $('#posFilter');
+  pos.hidden = !STATIC.champions.some((c) => c.positions?.length);
+  patch(pos, POSITIONS.map((r) => `<button class="pos ${cs.pos === r ? 'on' : ''}" data-act="pos" data-role="${r}" aria-label="${ROLE_NAMES[r]}" aria-pressed="${cs.pos === r}">${roleSvg(r)}</button>`).join(''));
   patch($('#chips'), CLASSES.map(([k, label]) => `<button class="chip ${cs.filter === k ? 'on' : ''}" data-act="chip" data-k="${k}">${label}</button>`).join(''));
 }
 
@@ -606,6 +614,7 @@ function buildGrid() {
   if (!grid || (cs.gridVersion === STATIC.version && cs.tiles.size)) return;
   cs.gridVersion = STATIC.version;
   cs.tiles.clear();
+  renderChips(); // la rangée des postes dépend des données chargées
   const favs = store.favs;
   const list = [...STATIC.champions].sort((a, b) => (favs.has(b.id) - favs.has(a.id)) || a.name.localeCompare(b.name));
   grid.innerHTML = list.length ? '' : '<div class="grid-empty">Chargement des champions…</div>';
@@ -617,6 +626,7 @@ function buildGrid() {
     b.dataset.id = c.id;
     b.dataset.search = norm(c.name) + ' ' + norm(c.alias);
     b.dataset.roles = (c.roles || []).join(' ');
+    b.dataset.pos = (c.positions || []).join(' ');
     b.innerHTML = `<div class="img"><img loading="lazy" src="${asset(c.icon)}" alt=""></div><span>${esc(c.name)}</span>`;
     frag.append(b);
     cs.tiles.set(c.id, b);
@@ -639,6 +649,7 @@ function applyGridFilter() {
     let ok = !q || t.dataset.search.includes(q);
     if (ok && cs.filter === 'fav') ok = favs.has(id);
     else if (ok && cs.filter !== 'all') ok = t.dataset.roles.includes(cs.filter);
+    if (ok && cs.pos) ok = t.dataset.pos.split(' ').includes(cs.pos);
     t.classList.toggle('hide', !ok);
     if (ok) shown++;
   }
@@ -969,6 +980,10 @@ document.addEventListener('click', async (e) => {
       return onChampTap(id);
     case 'chip':
       cs.filter = el.dataset.k;
+      renderChips();
+      return applyGridFilter();
+    case 'pos':
+      cs.pos = cs.pos === el.dataset.role ? null : el.dataset.role; // 2e appui : retire le filtre
       renderChips();
       return applyGridFilter();
     case 'lock': {

@@ -17,6 +17,15 @@ const CHAMPS = [
   [142, 'Zoe', ['mage', 'support']], [350, 'Yuumi', ['support', 'mage']], [11, 'Master Yi', ['assassin', 'fighter']],
   [25, 'Morgana', ['mage', 'support']], [887, 'Gwen', ['fighter', 'assassin']], [910, 'Hwei', ['mage']],
 ];
+// Postes recommandés par le client (/lol-perks/v1/recommended-champion-positions), relevés sur
+// un vrai client : T haut, J jungle, M milieu, B bas, S support.
+const RECOMMENDED = {
+  266: 'JT', 103: 'M', 84: 'MT', 12: 'S', 32: 'JS', 1: 'MS', 22: 'BS', 53: 'S', 51: 'B', 122: 'JT', 119: 'B', 245: 'JM',
+  81: 'B', 86: 'T', 104: 'J', 39: 'MT', 202: 'B', 222: 'B', 145: 'B', 55: 'M', 64: 'J', 89: 'S', 99: 'MS', 54: 'JMTS',
+  21: 'B', 111: 'S', 61: 'M', 875: 'T', 517: 'JM', 412: 'S', 254: 'J', 234: 'J', 157: 'BMT', 238: 'JM', 142: 'MS',
+  350: 'S', 11: 'JT', 25: 'S', 887: 'JMT', 910: 'BMS',
+};
+const POSITION_CODES = { T: 'TOP', J: 'JUNGLE', M: 'MIDDLE', B: 'BOTTOM', S: 'UTILITY' };
 const OWNED = new Set(CHAMPS.map((c) => c[0]).filter((id) => ![887, 910, 11].includes(id)));
 
 const SPELLS = [
@@ -297,6 +306,8 @@ export class MockLcu extends EventEmitter {
           { id: -1, name: 'Aucun', alias: 'None', squarePortraitPath: '/lol-game-data/assets/v1/champion-icons/-1.png', roles: [] },
           ...CHAMPS.map(([id, name, roles]) => ({ id, name, alias: name.replace(/\W/g, ''), squarePortraitPath: `/lol-game-data/assets/v1/champion-icons/${id}.png`, roles })),
         ]);
+      case 'GET /lol-perks/v1/recommended-champion-positions':
+        return ok(Object.fromEntries(Object.entries(RECOMMENDED).map(([id, p]) => [id, { recommendedPositions: [...p].map((c) => POSITION_CODES[c]) }])));
       case 'GET /lol-game-data/assets/v1/summoner-spells.json':
         return ok(SPELLS.map(([id, name, file]) => ({ id, name, iconPath: `/lol-game-data/assets/DATA/Spells/Icons2D/${file}.png`, gameModes: ['CLASSIC', 'ARAM'] })));
       case 'GET /lol-game-queues/v1/queues':

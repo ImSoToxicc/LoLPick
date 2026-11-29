@@ -321,17 +321,26 @@ export class StateStore extends EventEmitter {
     this.loadingStatic = true;
     this.staticAt = Date.now();
     try {
-      const [champs, spells, queues] = await Promise.all([
+      const [champs, spells, queues, positions] = await Promise.all([
         this._get('/lol-game-data/assets/v1/champion-summary.json'),
         this._get('/lol-game-data/assets/v1/summoner-spells.json'),
         this._get('/lol-game-queues/v1/queues'),
+        // Postes recommandés par champion, ceux du filtre par rôle du client : { "103": { recommendedPositions: ["MIDDLE"] } }.
+        this._get('/lol-perks/v1/recommended-champion-positions'),
       ]);
       if (!Array.isArray(champs) || !champs.length) return;
       this.static = {
         champions: champs
           // Les ids >= 10000 sont des variantes de modes spéciaux (ex. Jade_Aatrox = 60266).
           .filter((c) => c.id > 0 && c.id < 10000)
-          .map((c) => ({ id: c.id, name: c.name, alias: c.alias, roles: c.roles || [], icon: c.squarePortraitPath }))
+          .map((c) => ({
+            id: c.id,
+            name: c.name,
+            alias: c.alias,
+            roles: c.roles || [],
+            positions: positions?.[c.id]?.recommendedPositions || [],
+            icon: c.squarePortraitPath,
+          }))
           .sort((a, b) => a.name.localeCompare(b.name)),
         spells: (spells || [])
           .filter((s) => s.id > 0 && s.iconPath && (s.gameModes || []).length)

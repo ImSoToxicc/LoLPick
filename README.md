@@ -11,7 +11,7 @@ Télécommande mobile du client League of Legends. `LoLPick.exe` tourne sur le P
 - **lancer / annuler** la recherche (chrono + temps estimé) ;
 - **accepter / refuser** la partie trouvée (vibration + bip) ;
 - suivre **toute la champ select** : phase, minuteur, bans des deux équipes, picks, survols, intentions des alliés, rôles, sorts ;
-- **bannir** et **choisir** un champion (recherche, filtres par classe, favoris par appui long). Un ban / pick préparé à l'avance est survolé automatiquement quand ton tour arrive. Ban : tout champion pas encore banni. Pick : ni banni, ni déjà pris, et possédé (la rotation gratuite n'est proposée qu'hors classée) ;
+- **bannir** et **choisir** un champion (recherche, filtre par poste comme dans le client, filtres par classe, favoris par appui long). Un ban / pick préparé à l'avance est survolé automatiquement quand ton tour arrive. Ban : tout champion pas encore banni. Pick : ni banni, ni déjà pris, et possédé (la rotation gratuite n'est proposée qu'hors classée) ;
 - changer ses **sorts d'invocateur** ; banc et relance en ARAM ;
 - **Rejouer** en fin de partie.
 
@@ -117,7 +117,7 @@ npm run build    # -> dist/LoLPick.exe
 - `public/index.html`, `app.js`, `app.css` : interface téléphone. `public/pc.html`, `pc.js` : fenêtre PC.
 - `assets/icon.ico` : icône de l'exe.
 
-Endpoints LCU utilisés : `/lol-gameflow/v1/*`, `/lol-lobby/v2/lobby*` (création, rôles, recherche, play-again), `/lol-matchmaking/v1/search`, `/lol-matchmaking/v1/ready-check/{accept,decline}`, `/lol-champ-select/v1/session*` (actions, my-selection, banc, relance), `/lol-champ-select/v1/pickable-champion-ids`, `/lol-champions/v1/owned-champions-minimal`, `/lol-game-data/assets/*`, `/lol-game-queues/v1/queues`, `/lol-summoner/v1/*`.
+Endpoints LCU utilisés : `/lol-gameflow/v1/*`, `/lol-lobby/v2/lobby*` (création, rôles, recherche, play-again), `/lol-matchmaking/v1/search`, `/lol-matchmaking/v1/ready-check/{accept,decline}`, `/lol-champ-select/v1/session*` (actions, my-selection, banc, relance), `/lol-champ-select/v1/pickable-champion-ids`, `/lol-champions/v1/owned-champions-minimal`, `/lol-perks/v1/recommended-champion-positions` (postes du filtre par rôle), `/lol-game-data/assets/*`, `/lol-game-queues/v1/queues`, `/lol-summoner/v1/*`.
 
 Verrouillage (ban / pick) : le client répond 204 à `POST …/actions/{id}/complete` sans rien verrouiller ; LoLPick utilise `PATCH …/actions/{id}` avec `completed: true` et vérifie l'action ensuite.
 
