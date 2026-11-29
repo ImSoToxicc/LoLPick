@@ -586,9 +586,16 @@ function unavailableReason(id, mode, d, s) {
   if (d.picked.has(id) && d.myCell?.championId !== id) return 'déjà choisi';
   // pickable : champions jouables dans cette file (voir StateStore._ownedOnly). Le client peut renvoyer [-1]
   // pour dire « tous » : une liste vide ou contenant -1 ne restreint rien.
-  const list = s.pickable;
-  if (mode === 'pick' && list?.length && !list.includes(-1) && !list.includes(id)) return 'non possédé';
+  const set = pickableSet(s.pickable);
+  if (mode === 'pick' && set && !set.has(id)) return 'non possédé';
   return null;
+}
+// Liste des jouables en Set, recalculée seulement quand le serveur en envoie une nouvelle
+// (la grille la consulte pour chaque champion à chaque mise à jour).
+let pickableCache = { list: null, set: null };
+function pickableSet(list) {
+  if (pickableCache.list !== list) pickableCache = { list, set: list?.length && !list.includes(-1) ? new Set(list) : null };
+  return pickableCache.set;
 }
 const isAvailable = (id, mode, d, s) => !unavailableReason(id, mode, d, s);
 
@@ -867,13 +874,19 @@ async function loadStatic(version) {
 }
 
 let es = null;
+let retryTimer = null;
+const retry = () => {
+  clearTimeout(retryTimer); // une seule tentative programmée (retour au premier plan + erreur)
+  retryTimer = setTimeout(connect, 2000);
+};
 async function connect() {
+  clearTimeout(retryTimer);
   try {
     await fetch('/api/ping', { cache: 'no-store' });
   } catch {
     link = 'lost';
     render();
-    return setTimeout(connect, 2000);
+    return retry();
   }
   es?.close();
   es = new EventSource('/api/events');
@@ -889,7 +902,7 @@ async function connect() {
   es.onerror = () => {
     link = 'lost';
     render();
-    if (es.readyState === EventSource.CLOSED) setTimeout(connect, 2000);
+    if (es.readyState === EventSource.CLOSED) retry();
   };
 }
 

@@ -1,9 +1,10 @@
 // Actions autorisées depuis la page (liste blanche : pas de proxy LCU ouvert).
 const ROLES = new Set(['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY', 'FILL', 'UNSELECTED']);
 
+// Entier positif raisonnable, en nombre ou en texte de chiffres (null, [] ou 1e300 refusés).
 const int = (v, name) => {
-  const n = Number(v);
-  if (!Number.isInteger(n) || n < 0) throw new HttpError(400, `${name} invalide`);
+  const n = typeof v === 'number' || (typeof v === 'string' && /^\d+$/.test(v)) ? Number(v) : NaN;
+  if (!Number.isSafeInteger(n) || n < 0 || n > 2 ** 31) throw new HttpError(400, `${name} invalide`);
   return n;
 };
 

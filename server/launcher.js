@@ -63,6 +63,8 @@ function rcRequest(method, urlPath, timeout = 3000) {
       },
       (res) => {
         let d = '';
+        res.on('error', (e) => resolve({ status: -1, data: e.message }));
+        res.on('close', () => res.complete || resolve({ status: -1, data: 'réponse interrompue' }));
         res.on('data', (c) => (d += c));
         res.on('end', () => {
           let data = d;

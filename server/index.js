@@ -332,16 +332,28 @@ function start() {
 
   // --- Assets du client (icônes champions / sorts) via proxy en cache -----------------
   const assetCache = new Map();
+  const assetLoading = new Map(); // une seule lecture par icône, même demandée par plusieurs téléphones
+  async function fetchAsset(urlPath) {
+    const r = await lcu.request('GET', urlPath, undefined, { raw: true });
+    if (r.status !== 200) return null;
+    const hit = { data: r.data, type: r.contentType || 'image/png' };
+    assetCache.set(urlPath, hit);
+    if (assetCache.size > 800) assetCache.delete(assetCache.keys().next().value);
+    return hit;
+  }
   async function serveAsset(req, res, urlPath) {
     // Pas de « % » : aucun encodage ne peut contourner le filtre (« ..%2f »).
     if (!/^\/lol-game-data\/assets\/[\w\-./]+$/.test(urlPath) || urlPath.includes('..')) return send(res, 400, 'chemin invalide');
     let hit = assetCache.get(urlPath);
     if (!hit) {
-      const r = await lcu.request('GET', urlPath, undefined, { raw: true });
-      if (r.status !== 200) return send(res, 404, 'introuvable');
-      hit = { data: r.data, type: r.contentType || 'image/png' };
-      assetCache.set(urlPath, hit);
-      if (assetCache.size > 800) assetCache.delete(assetCache.keys().next().value);
+      if (!lcu.connected) return send(res, 503, 'client League non connecté');
+      let loading = assetLoading.get(urlPath);
+      if (!loading) {
+        loading = fetchAsset(urlPath).finally(() => assetLoading.delete(urlPath));
+        assetLoading.set(urlPath, loading);
+      }
+      hit = await loading.catch(() => null);
+      if (!hit) return send(res, 404, 'introuvable');
     }
     res.writeHead(200, { 'Content-Type': hit.type, 'Content-Length': hit.data.length, 'Cache-Control': 'private, max-age=604800' });
     res.end(hit.data);
@@ -349,6 +361,7 @@ function start() {
 
   // --- SSE ------------------------------------------------------------------------------
   const clients = new Map(); // res -> { pc, local }
+  const MAX_STREAMS = 100;
   let pcSeen = false;
   let quitTimer = null;
   const countPhones = () => [...clients.values()].filter((c) => !c.pc && !c.local).length;
@@ -512,6 +525,8 @@ function start() {
     if (p === '/api/static' && req.method === 'GET') return send(res, 200, { ...store.static, version: store.s.staticVersion });
 
     if (p === '/api/events' && req.method === 'GET') {
+      // Plafond (très au-dessus d'un usage normal) : un appareil du réseau ne peut pas épuiser la mémoire.
+      if (clients.size >= MAX_STREAMS) return send(res, 503, { error: 'trop de connexions' });
       res.writeHead(200, {
         'Content-Type': 'text/event-stream; charset=utf-8',
         'Cache-Control': 'no-cache, no-transform',

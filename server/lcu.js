@@ -120,6 +120,9 @@ export class LcuClient extends EventEmitter {
       const ws = new WebSocket(`wss://127.0.0.1:${creds.port}/`, 'wamp', {
         headers: { Authorization: this._authHeader(creds) },
         rejectUnauthorized: false,
+        // Client qui démarre ou figé : le port accepte la connexion sans jamais répondre. Sans délai,
+        // cette promesse ne se terminait pas et LoLPick ne se reconnectait plus jusqu'au redémarrage.
+        handshakeTimeout: 8000,
       });
       let opened = false;
       ws.on('open', () => {
@@ -185,6 +188,10 @@ export class LcuClient extends EventEmitter {
         },
         (res) => {
           const chunks = [];
+          // Réponse coupée en route (client qui plante ou se ferme) : sans ça, la requête restait
+          // en attente pour toujours.
+          res.on('error', reject);
+          res.on('close', () => res.complete || reject(new Error(`réponse interrompue ${method} ${urlPath}`)));
           res.on('data', (c) => chunks.push(c));
           res.on('end', () => {
             const buf = Buffer.concat(chunks);

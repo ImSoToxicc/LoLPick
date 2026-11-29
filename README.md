@@ -97,7 +97,10 @@ npm run demo     # client simulé (file, ready check, champ select avec bots) : 
 npm start        # vrai client, en console (QR code dans le terminal)
 npm run app      # comme l'exe : fenêtre PC + icône de notification
 npm run build    # -> dist/LoLPick.exe
+npm run release -- notes-public.md [notes-privé.md]   # publie la version de package.json
 ```
+
+**Publier une version** : augmenter `version` dans `package.json`, `npm run build`, commiter et pousser, puis `npm run release`. Le script (`scripts/release.mjs`) refuse de publier si quelque chose cloche (modifications non commitées, `main` pas poussée, exe absent, d'une autre version ou plus ancien que le code, version déjà publiée). Il crée ensuite les deux releases (ce dépôt et [LoLPick-releases](https://github.com/ImSoToxicc/LoLPick-releases)), met à jour le badge de version du README public et vérifie, sans connexion, le lien de téléchargement et le badge. `npm run release -- --badge` ne fait que la mise à jour du badge et la vérification.
 
 `npm run build` (`scripts/build-exe.mjs`) : bundle esbuild → blob [Single Executable Application](https://nodejs.org/api/single-executable-applications.html) de Node (interface `public/` embarquée) → copie de `node.exe` → icône et métadonnées (rcedit) → injection (postject) → passage en sous-système GUI pour ne pas ouvrir de console. Si `LoLPick.exe` est ouvert, quitte-le avant de recompiler.
 
