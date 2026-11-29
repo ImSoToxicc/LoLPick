@@ -173,7 +173,7 @@ screens.offline = {
       $('#off'),
       app.launching
         ? `<div class="spinner"></div><h1>Lancement de League…</h1>
-           <p>Le client démarre sur le PC. Si le Riot Client demande de te connecter, fais-le sur le PC.</p>`
+           <p>Le client démarre sur le PC.</p>`
         : `<div style="font-size:46px;opacity:.8">⏻</div><h1>League n'est pas lancé</h1>
            <p>${app.canLaunch ? 'Lance le client à distance, ou démarre-le sur le PC : cette page se connectera automatiquement.' : 'Riot Client introuvable sur le PC : lance League à la main, cette page se connectera automatiquement.'}</p>
            ${app.canLaunch ? '<div class="actions"><button class="btn primary" data-act="launchLeague">Lancer League of Legends</button></div>' : ''}`,

@@ -88,7 +88,7 @@ function render(s) {
   hint.textContent = !app.canLaunch
     ? 'Riot Client introuvable sur ce PC.'
     : app.launching
-      ? 'Si le Riot Client demande de te connecter, fais-le sur ce PC.'
+      ? 'Le client démarre…'
       : 'Le jeu peut aussi être lancé depuis le téléphone.';
 
   const n = app.phones || 0;

@@ -32,7 +32,7 @@ Relancer l'exe alors qu'il tourne déjà rouvre simplement sa fenêtre. Le bouto
 
 Bon à savoir :
 
-- Lancer League passe par le Riot Client, sans avoir à cliquer sur *Jouer* : qu'il soit fermé, en arrière-plan ou ouvert, LoLPick le démarre puis lui demande de lancer League. Il faut que la connexion au Riot Client soit mémorisée (« Rester connecté ») ; s'il demande de se connecter, il faut le faire sur le PC.
+- Lancer League passe par le Riot Client, sans avoir à cliquer sur *Jouer* : qu'il soit fermé, en arrière-plan ou ouvert, LoLPick le démarre puis lui demande de lancer League. Il faut que la connexion au Riot Client soit mémorisée (« Rester connecté »).
 - Taille : ~89 Mo, presque entièrement le moteur Node.js embarqué.
 
 ## Compatibilité
