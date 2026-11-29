@@ -3,19 +3,19 @@
 import { EventEmitter } from 'node:events';
 
 const CHAMPS = [
-  [266, 'Aatrox', ['fighter', 'tank']], [103, 'Ahri', ['mage', 'assassin']], [84, 'Akali', ['assassin']],
-  [12, 'Alistar', ['tank', 'support']], [32, 'Amumu', ['tank']], [1, 'Annie', ['mage']], [22, 'Ashe', ['marksman', 'support']],
-  [53, 'Blitzcrank', ['tank', 'support']], [51, 'Caitlyn', ['marksman']], [122, 'Darius', ['fighter', 'tank']],
-  [119, 'Draven', ['marksman']], [245, 'Ekko', ['assassin', 'mage']], [81, 'Ezreal', ['marksman', 'mage']],
-  [86, 'Garen', ['fighter', 'tank']], [104, 'Graves', ['marksman']], [39, 'Irelia', ['fighter', 'assassin']],
-  [202, 'Jhin', ['marksman', 'mage']], [222, 'Jinx', ['marksman']], [145, "Kai'Sa", ['marksman']],
-  [55, 'Katarina', ['assassin', 'mage']], [64, 'Lee Sin', ['fighter', 'assassin']], [89, 'Leona', ['tank', 'support']],
-  [99, 'Lux', ['mage', 'support']], [54, 'Malphite', ['tank', 'fighter']], [21, 'Miss Fortune', ['marksman']],
-  [111, 'Nautilus', ['tank', 'support']], [61, 'Orianna', ['mage']], [875, 'Sett', ['fighter', 'tank']],
-  [517, 'Sylas', ['mage', 'assassin']], [412, 'Thresh', ['support', 'fighter']], [254, 'Vi', ['fighter', 'assassin']],
-  [234, 'Viego', ['assassin', 'fighter']], [157, 'Yasuo', ['fighter', 'assassin']], [238, 'Zed', ['assassin']],
-  [142, 'Zoe', ['mage', 'support']], [350, 'Yuumi', ['support', 'mage']], [11, 'Master Yi', ['assassin', 'fighter']],
-  [25, 'Morgana', ['mage', 'support']], [887, 'Gwen', ['fighter', 'assassin']], [910, 'Hwei', ['mage']],
+  [266, 'Aatrox'], [103, 'Ahri'], [84, 'Akali'],
+  [12, 'Alistar'], [32, 'Amumu'], [1, 'Annie'], [22, 'Ashe'],
+  [53, 'Blitzcrank'], [51, 'Caitlyn'], [122, 'Darius'],
+  [119, 'Draven'], [245, 'Ekko'], [81, 'Ezreal'],
+  [86, 'Garen'], [104, 'Graves'], [39, 'Irelia'],
+  [202, 'Jhin'], [222, 'Jinx'], [145, "Kai'Sa"],
+  [55, 'Katarina'], [64, 'Lee Sin'], [89, 'Leona'],
+  [99, 'Lux'], [54, 'Malphite'], [21, 'Miss Fortune'],
+  [111, 'Nautilus'], [61, 'Orianna'], [875, 'Sett'],
+  [517, 'Sylas'], [412, 'Thresh'], [254, 'Vi'],
+  [234, 'Viego'], [157, 'Yasuo'], [238, 'Zed'],
+  [142, 'Zoe'], [350, 'Yuumi'], [11, 'Master Yi'],
+  [25, 'Morgana'], [887, 'Gwen'], [910, 'Hwei'],
 ];
 // Postes recommandés par le client (/lol-perks/v1/recommended-champion-positions), relevés sur
 // un vrai client : T haut, J jungle, M milieu, B bas, S support.
@@ -303,8 +303,8 @@ export class MockLcu extends EventEmitter {
         return ok(this.session ? [...OWNED] : []);
       case 'GET /lol-game-data/assets/v1/champion-summary.json':
         return ok([
-          { id: -1, name: 'Aucun', alias: 'None', squarePortraitPath: '/lol-game-data/assets/v1/champion-icons/-1.png', roles: [] },
-          ...CHAMPS.map(([id, name, roles]) => ({ id, name, alias: name.replace(/\W/g, ''), squarePortraitPath: `/lol-game-data/assets/v1/champion-icons/${id}.png`, roles })),
+          { id: -1, name: 'Aucun', alias: 'None', squarePortraitPath: '/lol-game-data/assets/v1/champion-icons/-1.png' },
+          ...CHAMPS.map(([id, name]) => ({ id, name, alias: name.replace(/\W/g, ''), squarePortraitPath: `/lol-game-data/assets/v1/champion-icons/${id}.png` })),
         ]);
       case 'GET /lol-perks/v1/recommended-champion-positions':
         return ok(Object.fromEntries(Object.entries(RECOMMENDED).map(([id, p]) => [id, { recommendedPositions: [...p].map((c) => POSITION_CODES[c]) }])));

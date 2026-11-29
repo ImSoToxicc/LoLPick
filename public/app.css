@@ -240,17 +240,14 @@ details.more .queue-grid { margin-top: 8px; }
 .search input:focus { border-color: var(--gold); }
 .search::before { content: ''; position: absolute; left: 13px; top: 14px; width: 12px; height: 12px; border: 2px solid var(--muted); border-radius: 50%; }
 .search::after { content: ''; position: absolute; left: 25px; top: 27px; width: 6px; height: 2px; background: var(--muted); transform: rotate(45deg); }
-.pos-filter { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 10px; }
+.pos-filter { display: grid; grid-template-columns: 1.3fr repeat(5, 1fr); gap: 6px; margin-bottom: 10px; }
 .pos {
   height: 40px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line);
   display: grid; place-items: center; color: var(--muted);
 }
 .pos svg { width: 24px; height: 24px; fill: currentColor; }
 .pos.on { color: var(--gold2); border-color: var(--gold); background: rgba(200, 170, 110, 0.14); box-shadow: inset 0 0 0 1px var(--gold); }
-.chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 10px; scrollbar-width: none; }
-.chips::-webkit-scrollbar { display: none; }
-.chip { flex: none; padding: 7px 12px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); font-size: 13px; color: var(--muted); }
-.chip.on { color: #1a1408; background: var(--gold); border-color: var(--gold); font-weight: 600; }
+.pos.all { font-size: 14px; font-weight: 600; }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(66px, 1fr)); gap: 8px; }
 .tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; touch-action: manipulation; }

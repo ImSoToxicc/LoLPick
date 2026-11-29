@@ -337,7 +337,6 @@ export class StateStore extends EventEmitter {
             id: c.id,
             name: c.name,
             alias: c.alias,
-            roles: c.roles || [],
             positions: positions?.[c.id]?.recommendedPositions || [],
             icon: c.squarePortraitPath,
           }))
