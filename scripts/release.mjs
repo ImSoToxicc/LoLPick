@@ -13,7 +13,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const REPO = 'ImSoToxicc/LoLPick-releases';
+const REPO = 'ImSoToxicc/LoLPick';
 const API = `https://api.github.com/repos/${REPO}`;
 const { version } = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 const TAG = `v${version}`;

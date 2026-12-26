@@ -14,11 +14,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ImSoToxicc/LoLPick-releases/releases/latest/download/LoLPick.exe"><img src="https://img.shields.io/badge/Download-LoLPick.exe-c8aa6e?style=for-the-badge&logo=windows&logoColor=white" alt="Download LoLPick.exe" height="44"></a>
+  <a href="https://github.com/ImSoToxicc/LoLPick/releases/latest/download/LoLPick.exe"><img src="https://img.shields.io/badge/Download-LoLPick.exe-c8aa6e?style=for-the-badge&logo=windows&logoColor=white" alt="Download LoLPick.exe" height="44"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/ImSoToxicc/LoLPick-releases/releases/latest"><img src="https://img.shields.io/badge/version-v1.5.0-0ac8b9" alt="Version"></a>
+  <a href="https://github.com/ImSoToxicc/LoLPick/releases/latest"><img src="https://img.shields.io/badge/version-v1.5.0-0ac8b9" alt="Version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/open%20source-MIT-0b1220" alt="Open source, MIT licence"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0b1220" alt="Windows 10 and 11">
   <img src="https://img.shields.io/badge/install-none-0b1220" alt="No installation">
@@ -63,7 +63,7 @@ Prepare your ban or pick in advance: LoLPick hovers it as soon as your turn star
 
 ## 🚀 Get started
 
-1. **[Download `LoLPick.exe`](https://github.com/ImSoToxicc/LoLPick-releases/releases/latest/download/LoLPick.exe)** and double-click it. Nothing to install, no account.
+1. **[Download `LoLPick.exe`](https://github.com/ImSoToxicc/LoLPick/releases/latest/download/LoLPick.exe)** and double-click it. Nothing to install, no account.
 2. A small window opens on the PC. **Scan its QR code** with your phone's camera, on the **same Wi-Fi** as the PC.
 3. **Done.** Launch League from the phone (or as usual): LoLPick connects by itself.
 
@@ -84,7 +84,7 @@ Closing the window does not stop LoLPick: it stays in the notification area next
 **The download is built from this code, in public.** Releases are not compiled on someone's computer: [GitHub Actions](.github/workflows/release.yml) builds `LoLPick.exe` from the tagged source and signs a [build provenance attestation](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations). With the [GitHub CLI](https://cli.github.com), you can verify that the file you downloaded really comes from here:
 
 ```powershell
-gh attestation verify LoLPick.exe --repo ImSoToxicc/LoLPick-releases
+gh attestation verify LoLPick.exe --repo ImSoToxicc/LoLPick
 ```
 
 GitHub also shows the SHA-256 of each release file, to compare with `Get-FileHash LoLPick.exe`. Or [build it yourself](#-build-from-source).
@@ -111,7 +111,7 @@ It does not read or modify the game's memory or files.
 - **Web pages cannot drive it behind your back**: requests from other origins are refused, the page cannot be framed, and only local host names are accepted (which blocks DNS rebinding).
 - **Allow-list**: only the actions listed in [`server/actions.js`](server/actions.js) (plus launching League) exist; LoLPick is not an open proxy to the client API. Stopping it, reloading it and changing the firewall are only possible from the PC.
 
-Found a flaw? Please [open an issue](https://github.com/ImSoToxicc/LoLPick-releases/issues).
+Found a flaw? Please [open an issue](https://github.com/ImSoToxicc/LoLPick/issues).
 
 ## 🛠️ Troubleshooting
 
@@ -142,7 +142,7 @@ Some antivirus products distrust any unknown program that listens on the network
 <details>
 <summary><b>Updating, and why ~90 MB?</b></summary>
 
-Quit LoLPick (right-click its icon), replace the old `LoLPick.exe` with the [latest one](https://github.com/ImSoToxicc/LoLPick-releases/releases/latest), start it again. Your settings are kept. The size is almost entirely the Node.js engine embedded in the file, so that there is nothing else to install.
+Quit LoLPick (right-click its icon), replace the old `LoLPick.exe` with the [latest one](https://github.com/ImSoToxicc/LoLPick/releases/latest), start it again. Your settings are kept. The size is almost entirely the Node.js engine embedded in the file, so that there is nothing else to install.
 
 </details>
 

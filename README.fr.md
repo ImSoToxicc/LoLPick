@@ -14,11 +14,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ImSoToxicc/LoLPick-releases/releases/latest/download/LoLPick.exe"><img src="https://img.shields.io/badge/T%C3%A9l%C3%A9charger-LoLPick.exe-c8aa6e?style=for-the-badge&logo=windows&logoColor=white" alt="Télécharger LoLPick.exe" height="44"></a>
+  <a href="https://github.com/ImSoToxicc/LoLPick/releases/latest/download/LoLPick.exe"><img src="https://img.shields.io/badge/T%C3%A9l%C3%A9charger-LoLPick.exe-c8aa6e?style=for-the-badge&logo=windows&logoColor=white" alt="Télécharger LoLPick.exe" height="44"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/ImSoToxicc/LoLPick-releases/releases/latest"><img src="https://img.shields.io/badge/version-v1.5.0-0ac8b9" alt="Version"></a>
+  <a href="https://github.com/ImSoToxicc/LoLPick/releases/latest"><img src="https://img.shields.io/badge/version-v1.5.0-0ac8b9" alt="Version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/open%20source-MIT-0b1220" alt="Open source, licence MIT"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0b1220" alt="Windows 10 et 11">
   <img src="https://img.shields.io/badge/installation-aucune-0b1220" alt="Aucune installation">
@@ -60,7 +60,7 @@ Prépare ton ban ou ton champion à l'avance : LoLPick le survole dès que ton t
 
 ## 🚀 Démarrer
 
-1. **[Télécharge `LoLPick.exe`](https://github.com/ImSoToxicc/LoLPick-releases/releases/latest/download/LoLPick.exe)** et double-clique dessus. Rien à installer, pas de compte.
+1. **[Télécharge `LoLPick.exe`](https://github.com/ImSoToxicc/LoLPick/releases/latest/download/LoLPick.exe)** et double-clique dessus. Rien à installer, pas de compte.
 2. Une petite fenêtre s'ouvre sur le PC. **Scanne son QR code** avec l'appareil photo de ton téléphone, sur le **même Wi-Fi** que le PC.
 3. **C'est prêt.** Lance League depuis le téléphone (ou comme d'habitude) : LoLPick s'y connecte tout seul.
 
@@ -81,7 +81,7 @@ Fermer la fenêtre ne coupe pas LoLPick : il reste dans la zone de notification,
 **Le téléchargement est construit à partir de ce code, en public.** Les versions ne sont pas compilées sur l'ordinateur de quelqu'un : [GitHub Actions](.github/workflows/release.yml) construit `LoLPick.exe` à partir du code étiqueté et signe une [attestation de provenance](https://docs.github.com/fr/actions/security-for-github-actions/using-artifact-attestations). Avec [GitHub CLI](https://cli.github.com), tu peux vérifier que le fichier téléchargé vient bien d'ici :
 
 ```powershell
-gh attestation verify LoLPick.exe --repo ImSoToxicc/LoLPick-releases
+gh attestation verify LoLPick.exe --repo ImSoToxicc/LoLPick
 ```
 
 GitHub affiche aussi le SHA-256 de chaque fichier publié, à comparer avec `Get-FileHash LoLPick.exe`. Ou [compile-le toi-même](#-compiler-soi-même).
@@ -108,7 +108,7 @@ Il ne lit ni ne modifie la mémoire ou les fichiers du jeu.
 - **Un site web ne peut pas le piloter à ton insu** : les requêtes venant d'une autre origine sont refusées, la page ne peut pas être intégrée dans une autre, et seuls les noms d'hôte locaux sont acceptés (ce qui bloque le « DNS rebinding »).
 - **Liste blanche** : seules les actions de [`server/actions.js`](server/actions.js) (plus le lancement de League) existent ; LoLPick n'est pas un proxy ouvert vers le client. L'arrêter, le recharger ou toucher au pare-feu n'est possible que depuis le PC.
 
-Une faille ? [Ouvre un ticket](https://github.com/ImSoToxicc/LoLPick-releases/issues).
+Une faille ? [Ouvre un ticket](https://github.com/ImSoToxicc/LoLPick/issues).
 
 ## 🛠️ Si ça bloque
 
@@ -139,7 +139,7 @@ Certains antivirus se méfient de tout programme inconnu qui écoute sur le rés
 <details>
 <summary><b>Mettre à jour, et pourquoi ~90 Mo ?</b></summary>
 
-Quitte LoLPick (clic droit sur son icône), remplace l'ancien `LoLPick.exe` par la [dernière version](https://github.com/ImSoToxicc/LoLPick-releases/releases/latest), relance-le. Ton réglage est conservé. La taille est presque entièrement le moteur Node.js embarqué dans le fichier, pour qu'il n'y ait rien d'autre à installer.
+Quitte LoLPick (clic droit sur son icône), remplace l'ancien `LoLPick.exe` par la [dernière version](https://github.com/ImSoToxicc/LoLPick/releases/latest), relance-le. Ton réglage est conservé. La taille est presque entièrement le moteur Node.js embarqué dans le fichier, pour qu'il n'y ait rien d'autre à installer.
 
 </details>
 
