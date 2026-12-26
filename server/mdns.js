@@ -1,23 +1,15 @@
 // Nom fixe sur le réseau local : répond aux requêtes mDNS pour « lolpick.local » avec l'adresse IP
 // actuelle du PC. Le lien http://lolpick.local:<port> survit aux changements d'IP (DHCP du routeur),
 // sur iPhone et sur la plupart des Android récents. L'adresse IP reste l'accès de secours.
-import os from 'node:os';
 import makeMdns from 'multicast-dns';
+import { lanInterfaces, sameSubnet } from './lan.js';
 
 export const MDNS_NAME = 'lolpick.local';
 
 function ipv4ForRemote(remoteAddress) {
-  const all = [];
-  for (const list of Object.values(os.networkInterfaces())) {
-    for (const i of list || []) if (i.family === 'IPv4' && !i.internal && !i.address.startsWith('169.254.')) all.push(i);
-  }
+  const all = lanInterfaces();
   // Réponse adaptée au réseau du demandeur (même sous-réseau), sinon toutes les adresses.
-  const same = all.filter((i) => {
-    if (!remoteAddress || !i.netmask) return false;
-    const toInt = (a) => a.split('.').reduce((n, x) => (n << 8) + Number(x), 0) >>> 0;
-    const mask = toInt(i.netmask);
-    return (toInt(i.address) & mask) === (toInt(remoteAddress) & mask);
-  });
+  const same = all.filter((i) => sameSubnet(i, remoteAddress));
   return (same.length ? same : all).map((i) => i.address);
 }
 

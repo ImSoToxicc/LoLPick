@@ -3,6 +3,7 @@
 // Étapes : bundle esbuild (CommonJS) -> blob Single Executable Application -> copie de node.exe
 //          -> icône (rcedit) -> injection du blob (postject) -> sous-système Windows GUI (pas de console).
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -39,9 +40,18 @@ await build({
 
 step('Fenêtre sans cadre (native/window, Rust)');
 const HOST = path.join(ROOT, 'native', 'window', 'target', 'release', 'lolpick-window.exe');
+// Les messages d'erreur de Rust contiennent le chemin des sources : sans ces remplacements, l'exe
+// publié porterait le nom du compte Windows de la personne qui l'a compilé.
+const cargoHome = process.env.CARGO_HOME || path.join(os.homedir(), '.cargo');
+const rustflags = [`--remap-path-prefix=${cargoHome}=cargo`, `--remap-path-prefix=${ROOT}=lolpick`].join('\x1f');
 try {
-  execFileSync('cargo', ['build', '--release', '--quiet'], { cwd: path.join(ROOT, 'native', 'window'), stdio: 'inherit' });
+  execFileSync('cargo', ['build', '--release', '--locked', '--quiet'], {
+    cwd: path.join(ROOT, 'native', 'window'),
+    stdio: 'inherit',
+    env: { ...process.env, CARGO_ENCODED_RUSTFLAGS: rustflags },
+  });
 } catch (e) {
+  if (process.env.CI) throw e; // une release ne doit jamais sortir sans sa fenêtre
   console.warn(`  cargo indisponible ou échec (${e.message.split('\n')[0]})`);
 }
 if (!fs.existsSync(HOST)) console.warn('  hôte absent : l\'exe utilisera le navigateur en mode application pour sa fenêtre.');
@@ -55,15 +65,16 @@ if (fs.existsSync(HOST)) {
   assets['bin/lolpick-window.exe'] = HOST;
   assets['bin/icon.ico'] = path.join(ROOT, 'assets', 'icon.ico');
 }
+// Chemins relatifs : Node inscrit celui de « main » dans l'exe.
 const seaConfig = {
-  main: path.join(BUILD, 'lolpick.cjs'),
-  output: path.join(BUILD, 'sea-prep.blob'),
+  main: 'lolpick.cjs',
+  output: 'sea-prep.blob',
   disableExperimentalSEAWarning: true,
   useCodeCache: false,
   assets,
 };
 fs.writeFileSync(path.join(BUILD, 'sea-config.json'), JSON.stringify(seaConfig, null, 2));
-execFileSync(process.execPath, ['--experimental-sea-config', path.join(BUILD, 'sea-config.json')], { stdio: 'inherit' });
+execFileSync(process.execPath, ['--experimental-sea-config', 'sea-config.json'], { cwd: BUILD, stdio: 'inherit' });
 
 step('Copie de node.exe');
 // Un LoLPick.exe qui vient d'être quitté peut rester verrouillé une ou deux secondes.
@@ -92,7 +103,7 @@ await rcedit(EXE, {
     ProductName: 'LoLPick',
     FileDescription: 'LoLPick - télécommande League of Legends',
     CompanyName: 'LoLPick',
-    LegalCopyright: '',
+    LegalCopyright: 'MIT License - ImSoToxicc',
     OriginalFilename: 'LoLPick.exe',
     InternalName: 'LoLPick',
   },
@@ -101,7 +112,7 @@ await rcedit(EXE, {
 });
 
 step('Injection du blob');
-await inject(EXE, 'NODE_SEA_BLOB', fs.readFileSync(seaConfig.output), {
+await inject(EXE, 'NODE_SEA_BLOB', fs.readFileSync(path.join(BUILD, seaConfig.output)), {
   sentinelFuse: 'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2',
 });
 
@@ -115,5 +126,6 @@ buf.writeUInt16LE(2, subsystemOffset); // 2 = IMAGE_SUBSYSTEM_WINDOWS_GUI
 fs.writeFileSync(EXE, buf);
 
 fs.rmSync(BUILD, { recursive: true, force: true }); // fichiers intermédiaires
+if (fs.readFileSync(EXE).includes(os.homedir())) throw new Error(`l'exe contient le chemin ${os.homedir()}`);
 const mb = (fs.statSync(EXE).size / 1024 / 1024).toFixed(1);
 console.log(`\n✓ ${path.relative(ROOT, EXE)} (${mb} Mo)`);

@@ -2,8 +2,6 @@
 // Au 1er lancement Windows demande l'autorisation ; un « Annuler », ou une autorisation limitée aux
 // réseaux privés alors que le Wi-Fi est classé « Public », bloque le téléphone sans message.
 // check() lit les règles (sans droits admin) ; fix() les corrige après une demande UAC.
-import fs from 'node:fs';
-import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { POWERSHELL } from './winpaths.js';
 
@@ -26,20 +24,24 @@ foreach ($c in $active) {
 [pscustomobject]@{ categories = $cats; active = $active; blocked = $blocked; allowed = $allowed } | ConvertTo-Json -Compress
 `;
 
-// Exécuté en administrateur : retire les règles de blocage de l'exe et l'autorise sur tous les profils.
-const FIX = String.raw`
-param([string]$exe)
-$ErrorActionPreference = 'Stop'
-Get-NetFirewallApplicationFilter -Program $exe -ErrorAction SilentlyContinue | Get-NetFirewallRule |
-  Where-Object { [string]$_.Direction -eq 'Inbound' -and ([string]$_.Action -eq 'Block' -or $_.DisplayName -eq 'LoLPick') } |
-  Remove-NetFirewallRule
-New-NetFirewallRule -DisplayName 'LoLPick' -Description 'Télécommande LoLPick (téléphone sur le réseau local)' -Direction Inbound -Program $exe -Action Allow -Profile Any | Out-Null
-`;
+// Chaîne PowerShell entre apostrophes (les apostrophes typographiques en sont aussi pour PowerShell).
+const psQuote = (s) => `'${s.replace(/['\u2018\u2019\u201A\u201B]/g, '$&$&')}'`;
+
+// Exécuté en administrateur : retire les règles de blocage de l'exe et l'autorise sur tous les profils,
+// mais seulement pour les appareils du sous-réseau. Passé en ligne de commande et non dans un fichier :
+// un autre programme pourrait modifier le fichier pendant la demande UAC et s'exécuter en administrateur.
+export const fixScript = (exe) =>
+  [
+    "$ErrorActionPreference = 'Stop'",
+    `$exe = ${psQuote(exe)}`,
+    "Get-NetFirewallApplicationFilter -Program $exe -ErrorAction SilentlyContinue | Get-NetFirewallRule | Where-Object { [string]$_.Direction -eq 'Inbound' -and ([string]$_.Action -eq 'Block' -or $_.DisplayName -eq 'LoLPick') } | Remove-NetFirewallRule",
+    "New-NetFirewallRule -DisplayName 'LoLPick' -Description 'Télécommande LoLPick (téléphone sur le réseau local)' -Direction Inbound -Program $exe -Action Allow -Profile Any -RemoteAddress LocalSubnet | Out-Null",
+  ].join('; ');
 
 // Lance l'administrateur via UAC et attend la fin ; échoue si l'utilisateur refuse.
 const ELEVATE = String.raw`
 $ErrorActionPreference = 'Stop'
-$a = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $env:LOLPICK_FIX + '" "' + $env:LOLPICK_EXE + '"'
+$a = '-NoProfile -NonInteractive -WindowStyle Hidden -Command "' + $env:LOLPICK_FIX + '"'
 $p = Start-Process -FilePath $env:LOLPICK_PS -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ArgumentList $a
 exit $p.ExitCode
 `;
@@ -82,10 +84,8 @@ export async function checkFirewall(exe) {
   }
 }
 
-export async function fixFirewall(exe, scriptDir) {
-  const fixPath = path.join(scriptDir, 'firewall-fix.ps1');
-  fs.writeFileSync(fixPath, '﻿' + FIX.trim() + '\r\n', 'utf8');
-  const { err, stderr } = await runPs(ELEVATE, { LOLPICK_FIX: fixPath, LOLPICK_EXE: exe, LOLPICK_PS: POWERSHELL }, 120000);
+export async function fixFirewall(exe) {
+  const { err, stderr } = await runPs(ELEVATE, { LOLPICK_FIX: fixScript(exe), LOLPICK_PS: POWERSHELL }, 120000);
   if (err) {
     const cancelled = /annul|cancel/i.test(stderr);
     throw new Error(cancelled ? "Autorisation administrateur refusée" : `Échec : ${stderr.split(/\r?\n/).find((l) => l.trim()) || err.message}`);

@@ -53,6 +53,7 @@ export class StateStore extends EventEmitter {
     lcu.on('connect', () => this._onConnect());
     lcu.on('disconnect', () => {
       this.lastPhase = null;
+      this.owned = null; // un autre compte peut se connecter ensuite
       this.s = { ...blank(), staticVersion: this.s.staticVersion };
       this._changed();
     });
@@ -158,19 +159,9 @@ export class StateStore extends EventEmitter {
         return [['phase', (await this._get('/lol-gameflow/v1/gameflow-phase')) || 'None']];
       case 'me': {
         const me = await this._get('/lol-summoner/v1/current-summoner');
-        return [
-          [
-            'me',
-            me && {
-              summonerId: me.summonerId,
-              puuid: me.puuid,
-              gameName: me.gameName || me.displayName,
-              tagLine: me.tagLine,
-              profileIconId: me.profileIconId,
-              level: me.summonerLevel,
-            },
-          ],
-        ];
+        // Seul ce que la page affiche est diffusé sur le réseau ; les identifiants du compte restent ici.
+        this.myPuuid = me?.puuid;
+        return [['me', me && { gameName: me.gameName || me.displayName, tagLine: me.tagLine }]];
       }
       case 'lobby':
         return [['lobby', this._trimLobby(await this._get('/lol-lobby/v2/lobby'))]];
@@ -209,7 +200,7 @@ export class StateStore extends EventEmitter {
       case 'gameflow': {
         const g = await this._get('/lol-gameflow/v1/session');
         const q = g?.gameData?.queue;
-        const mine = (g?.gameData?.playerChampionSelections || []).find((p) => this.s.me && p.puuid === this.s.me.puuid);
+        const mine = (g?.gameData?.playerChampionSelections || []).find((p) => this.myPuuid && p.puuid === this.myPuuid);
         return [['gameflow', g && { queueId: q?.id, gameMode: q?.gameMode || g.map?.gameMode, mapId: g.map?.id, myChampionId: mine?.championId || 0 }]];
       }
       default:
@@ -252,8 +243,6 @@ export class StateStore extends EventEmitter {
   _trimLobby(l) {
     if (!l) return null;
     const member = (m) => ({
-      summonerId: m.summonerId,
-      puuid: m.puuid,
       name: m.gameName || m.summonerName || this._name(m.summonerId),
       isLeader: m.isLeader,
       first: m.firstPositionPreference,
@@ -280,7 +269,6 @@ export class StateStore extends EventEmitter {
       position: c.assignedPosition,
       spell1Id: c.spell1Id,
       spell2Id: c.spell2Id,
-      summonerId: c.summonerId,
       name:
         ally && c.nameVisibilityType !== 'HIDDEN'
           ? c.gameName || this._name(c.summonerId)

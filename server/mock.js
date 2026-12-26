@@ -205,9 +205,8 @@ export class MockLcu extends EventEmitter {
       group[0].completed = true;
       return this._startGroup(i + 1);
     }
-    const dur = group[0].type === 'ban' ? 25000 : 25000;
-    s.timer = { phase: 'BAN_PICK', totalTimeInPhase: dur, isInfinite: false };
-    this.phaseEnd = Date.now() + dur;
+    s.timer = { phase: 'BAN_PICK', totalTimeInPhase: 25000, isInfinite: false };
+    this.phaseEnd = Date.now() + 25000;
     for (const a of group) {
       a.isInProgress = true;
       if (a.actorCellId === LOCAL_CELL) continue;

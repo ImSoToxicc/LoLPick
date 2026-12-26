@@ -28,22 +28,18 @@ fn arg(name: &str) -> Option<String> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned())
 }
 
-fn num(name: &str, default: f64) -> f64 {
-    arg(name).and_then(|v| v.parse().ok()).unwrap_or(default)
-}
-
 fn main() -> wry::Result<()> {
     let url = arg("--url").unwrap_or_else(|| "http://localhost:8787/pc.html".into());
     let data_dir = arg("--data-dir").map(PathBuf::from);
     let icon = arg("--icon").and_then(|p| Icon::from_path(p, None).ok());
 
-    let width = num("--width", 420.0);
+    let width = 420.0;
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let window = WindowBuilder::new()
         .with_title("LoLPick")
         // Taille fixe : ni redimensionnement par les bords, ni agrandissement.
         // La hauteur est ensuite ajustée au contenu par la page ("size:<hauteur>").
-        .with_inner_size(LogicalSize::new(width, num("--height", 700.0)))
+        .with_inner_size(LogicalSize::new(width, 700.0))
         .with_resizable(false)
         .with_maximizable(false)
         .with_decorations(false)

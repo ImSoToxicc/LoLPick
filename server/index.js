@@ -3,6 +3,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
+import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as sea from 'node:sea';
@@ -15,6 +16,7 @@ import { findRiotClient, launchLeague, openAppWindow, openHostWindow } from './l
 import { startTray } from './tray.js';
 import { checkFirewall, fixFirewall } from './firewall.js';
 import { startMdns, MDNS_NAME } from './mdns.js';
+import { lanInterfaces, isLanAddress } from './lan.js';
 import { spawn } from 'node:child_process';
 
 const IS_SEA = sea.isSea();
@@ -31,10 +33,16 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 // Le fichier n'est (re)créé qu'au démarrage effectif du serveur : une 2e instance ne l'écrase pas.
 const LOG_FILE = path.join(DATA_DIR, 'lolpick.log');
 let logStream = null;
+let logSize = 0;
+const LOG_MAX = 5 * 1024 * 1024; // un appareil du réseau qui inonde de requêtes ne doit pas remplir le disque
 const log = (...a) => {
   const line = `${new Date().toLocaleTimeString('fr-FR')} ${a.join(' ')}\n`;
-  if (logStream) logStream.write(line);
-  else if (!APP_MODE) process.stdout.write(line);
+  if (logStream) {
+    if (logSize < LOG_MAX) {
+      logSize += line.length;
+      logStream.write(line);
+    }
+  } else if (!APP_MODE) process.stdout.write(line);
 };
 if (APP_MODE) {
   console.log = (...a) => log(...a);
@@ -117,12 +125,18 @@ function isLocal(req) {
 // - Origin : une requête envoyée par une autre page (site malveillant ouvert sur le PC ou le
 //   téléphone) est refusée ; les pages de LoLPick sont de même origine.
 const PC_NAME = os.hostname().toLowerCase();
+// Pas d'affichage dans une autre page (clickjacking), pas de contenu chargé depuis l'extérieur.
+const SECURITY_HEADERS = {
+  'Content-Security-Policy':
+    "default-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; connect-src 'self' http://lolpick.local:*; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'X-Frame-Options': 'DENY',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+};
 function hostAllowed(req) {
   const host = String(req.headers.host || '').toLowerCase().replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
   if (!host) return true; // client HTTP/1.0 sans Host (outils)
-  return (
-    /^[\d.]+$/.test(host) || host.includes(':') || host === 'localhost' || host.endsWith('.local') || host === PC_NAME || host === `${PC_NAME}.lan`
-  );
+  return net.isIP(host) !== 0 || host === 'localhost' || host.endsWith('.local') || host === PC_NAME || host === `${PC_NAME}.lan`;
 }
 function originAllowed(req) {
   const origin = req.headers.origin;
@@ -135,12 +149,7 @@ function originAllowed(req) {
 }
 
 function lanAddresses() {
-  const out = [];
-  for (const [name, list] of Object.entries(os.networkInterfaces())) {
-    for (const i of list || []) {
-      if (i.family === 'IPv4' && !i.internal && !i.address.startsWith('169.254.')) out.push({ name, address: i.address });
-    }
-  }
+  const out = lanInterfaces().map(({ name, address }) => ({ name, address }));
   // Les réseaux domestiques classiques en premier, les adaptateurs virtuels (WSL, VPN…) ensuite.
   const score = (a) =>
     (/^192\.168\./.test(a.address) ? 0 : /^10\./.test(a.address) ? 1 : 2) + (/vEthernet|WSL|VirtualBox|VMware|Hyper-V/i.test(a.name) ? 5 : 0);
@@ -333,18 +342,25 @@ function start() {
 
   // --- Assets du client (icônes champions / sorts) via proxy en cache -----------------
   const assetCache = new Map();
+  const ASSET_CACHE_MAX = 64 * 1024 * 1024;
+  let assetCacheSize = 0;
   const assetLoading = new Map(); // une seule lecture par icône, même demandée par plusieurs téléphones
   async function fetchAsset(urlPath) {
     const r = await lcu.request('GET', urlPath, undefined, { raw: true });
     if (r.status !== 200) return null;
     const hit = { data: r.data, type: r.contentType || 'image/png' };
     assetCache.set(urlPath, hit);
-    if (assetCache.size > 800) assetCache.delete(assetCache.keys().next().value);
+    // Les plus anciennes d'abord : la mémoire reste bornée quoi qu'un appareil demande.
+    for (assetCacheSize += hit.data.length; assetCacheSize > ASSET_CACHE_MAX; ) {
+      const [key, old] = assetCache.entries().next().value;
+      assetCache.delete(key);
+      assetCacheSize -= old.data.length;
+    }
     return hit;
   }
   async function serveAsset(req, res, urlPath) {
     // Pas de « % » : aucun encodage ne peut contourner le filtre (« ..%2f »).
-    if (!/^\/lol-game-data\/assets\/[\w\-./]+$/.test(urlPath) || urlPath.includes('..')) return send(res, 400, 'chemin invalide');
+    if (!/^\/lol-game-data\/assets\/[\w\-./]+\.(png|jpe?g|svg|webp)$/i.test(urlPath) || urlPath.includes('..')) return send(res, 400, 'chemin invalide');
     let hit = assetCache.get(urlPath);
     if (!hit) {
       if (!lcu.connected) return send(res, 503, 'client League non connecté');
@@ -369,11 +385,16 @@ function start() {
 
   store.on('change', (snap) => {
     const msg = `event: state\ndata: ${JSON.stringify(snap)}\n\n`;
-    for (const res of clients.keys()) res.write(msg);
+    for (const res of clients.keys()) stream(res, msg);
   });
   setInterval(() => {
-    for (const res of clients.keys()) res.write(': ping\n\n');
+    for (const res of clients.keys()) stream(res, ': ping\n\n');
   }, 15000);
+  // Un client qui ne lit plus ferait grossir la file d'envoi sans limite : on le déconnecte.
+  function stream(res, data) {
+    if (res.writableLength > 1024 * 1024) res.destroy();
+    else res.write(data);
+  }
 
   const pcOpen = () => [...clients.values()].some((c) => c.pc);
   let hiddenNotified = false;
@@ -488,19 +509,20 @@ function start() {
 
   // --- Routeur ----------------------------------------------------------------------------
   async function handle(req, res) {
-    const url = new URL(req.url, 'http://x');
+    if (!isLanAddress(req.socket.remoteAddress)) return send(res, 403, { error: 'réservé au réseau local' });
+    if (!hostAllowed(req)) return send(res, 421, 'Nom d’hôte non autorisé');
+    let url;
+    try {
+      url = new URL(req.url, 'http://x');
+    } catch {
+      return send(res, 400, { error: 'adresse invalide' });
+    }
     const p = url.pathname;
 
-    if (!hostAllowed(req)) return send(res, 421, 'Nom d’hôte non autorisé');
-    if (req.method !== 'GET' && req.method !== 'HEAD' && !originAllowed(req)) {
+    // /api/ping reste lisible sans origine : la page s'en sert pour tester lolpick.local.
+    if (p.startsWith('/api/') && p !== '/api/ping' && !originAllowed(req)) {
       log(`[http] requête refusée : origine ${req.headers.origin} sur ${p}`);
       return send(res, 403, { error: 'origine non autorisée' });
-    }
-
-    // Anciens liens d'appairage (?k=…) : l'accès est libre sur le réseau local, on nettoie l'URL.
-    if (url.searchParams.has('k') && req.method === 'GET') {
-      res.writeHead(302, { Location: p });
-      return res.end();
     }
 
     if (p === '/api/ping') return send(res, 200, { app: 'lolpick' });
@@ -562,13 +584,15 @@ function start() {
       if (!lcu.connected) throw new HttpError(503, "League n'est pas lancé (ou pas encore connecté)");
       const t0 = Date.now();
       const who = isLocal(req) ? 'PC' : req.socket.remoteAddress?.replace('::ffff:', '');
+      // Contenu fourni par l'appelant : nettoyé et tronqué avant d'aller au journal.
+      const what = `${String(type).replace(/\W/g, '').slice(0, 40)} ${JSON.stringify(params).slice(0, 200)} (${who})`;
       try {
         const data = await runAction(lcu, body);
-        log(`[action] ${type} ${JSON.stringify(params)} (${who}) -> ok ${Date.now() - t0} ms`);
+        log(`[action] ${what} -> ok ${Date.now() - t0} ms`);
         store.refresh('phase', 'lobby', 'search', 'session');
         return send(res, 200, { ok: true, data: data ?? null });
       } catch (e) {
-        log(`[action] ${type} ${JSON.stringify(params)} (${who}) -> ÉCHEC : ${e.message}`);
+        log(`[action] ${what} -> ÉCHEC : ${e.message}`);
         throw e;
       }
     }
@@ -610,7 +634,7 @@ function start() {
     if (p === '/api/firewall/fix' && req.method === 'POST') {
       if (!isLocal(req)) return send(res, 403, { error: 'réservé au PC' });
       try {
-        await fixFirewall(process.execPath, DATA_DIR);
+        await fixFirewall(process.execPath);
       } catch (e) {
         throw new HttpError(400, e.message);
       }
@@ -632,10 +656,11 @@ function start() {
   }
 
   const server = http.createServer((req, res) => {
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
     handle(req, res).catch((e) => {
       const status = e instanceof HttpError ? e.status : 500;
       if (status >= 500) log(`[http] ${req.method} ${req.url} : ${e.message}`);
-      if (!res.headersSent) send(res, status, { error: e.message });
+      if (!res.headersSent) send(res, status, { error: e instanceof HttpError ? e.message : 'erreur interne' });
       else res.end();
     });
   });

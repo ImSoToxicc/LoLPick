@@ -241,7 +241,6 @@ $script:task = $reader.ReadLineAsync()
 $timer = New-Object System.Windows.Forms.Timer
 $timer.Interval = 200
 $timer.add_Tick({
-  if ($env:LOLPICK_TRAY_DEBUG) { Send 'tick' }
   while ($script:task.IsCompleted) {
     $line = $script:task.Result
     if ($line -eq $null) { $timer.Stop(); $ni.Visible = $false; [System.Windows.Forms.Application]::Exit(); return }
@@ -258,7 +257,6 @@ $timer.add_Tick({
       }
       'balloon' { Show-Notification $p[1] $p[2] }
       'exit' { $timer.Stop(); $ni.Visible = $false; [System.Windows.Forms.Application]::Exit(); return }
-      'menu' { $menu.Show([System.Windows.Forms.Cursor]::Position) }
     }
     $script:task = $reader.ReadLineAsync()
   }
@@ -312,7 +310,6 @@ export function startTray({ iconPath, scriptDir, onCommand, onExit = () => {}, l
     if (text !== lastTip) write('tip', (lastTip = text));
   };
   tray.balloon = (title, text) => write('balloon', title, text);
-  tray.command = (cmd) => write(cmd); // ex. 'menu' : ouvre le menu (tests)
   tray.stop = () => {
     tray.stopping = true;
     write('exit');
