@@ -1,0 +1,51 @@
+# Builds LoLPick.exe on every push to main. For a version tag it also attests where the file comes
+# from and publishes the release: what people download is what this file builds, not a file
+# compiled on a personal computer.
+name: release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: write # create the release
+  id-token: write # sign the attestation
+  attestations: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      # Third-party actions are pinned to a commit, so that a moved tag cannot change the build.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.19.0
+          package-manager-cache: false
+
+      - name: Check that the tag matches package.json
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+
+      - run: npm ci
+      - run: npm run build
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        if: github.ref_type == 'tag'
+        with:
+          subject-path: dist/LoLPick.exe
+
+      - name: Publish the release (notes = message of the tag)
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          git tag -l --format='%(contents)' "$GITHUB_REF_NAME" > notes.md
+          gh release create "$GITHUB_REF_NAME" dist/LoLPick.exe --verify-tag --latest \
+            --title "LoLPick ${GITHUB_REF_NAME#v}" --notes-file notes.md
