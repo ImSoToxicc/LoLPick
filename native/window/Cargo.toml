@@ -2,11 +2,11 @@
 name = "lolpick-window"
 version = "1.0.0"
 edition = "2021"
-description = "Fenêtre sans cadre (WebView2) de LoLPick, avec barre de titre personnalisée"
+description = "Frameless (WebView2) window of LoLPick, with a custom title bar"
 publish = false
 
 [dependencies]
-# Les briques de Tauri : fenêtre native (tao) + WebView2 (wry).
+# Tauri's building blocks: native window (tao) + WebView2 (wry).
 tao = { version = "0.35", default-features = false, features = ["rwh_06"] }
 wry = { version = "0.55", default-features = false, features = ["os-webview"] }
 

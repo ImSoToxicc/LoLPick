@@ -1,8 +1,8 @@
-// Fenêtre PC de LoLPick : état du client League, lancement, QR code pour le téléphone.
+// LoLPick's PC window: League client state, launch button, QR code for the phone.
 const $ = (s) => document.querySelector(s);
 
-// Fenêtre sans cadre (hôte WebView2 de LoLPick) : la barre de titre est dessinée ici et pilote
-// la fenêtre via window.ipc. Avec le navigateur de secours, Windows garde sa barre native.
+// Frameless window (LoLPick's WebView2 host): the title bar is drawn here and drives the window
+// through window.ipc. With the fallback browser, Windows keeps its native title bar.
 if (window.__LOLPICK_WINDOW__ && window.ipc) {
   const send = (m) => window.ipc.postMessage(m);
   $('#winControls').hidden = false;
@@ -10,8 +10,8 @@ if (window.__LOLPICK_WINDOW__ && window.ipc) {
     const b = e.target.closest('[data-win]');
     if (b) send(b.dataset.win);
   });
-  // Hauteur de la fenêtre = hauteur du contenu (pas de zone vide en bas), recalculée quand un
-  // élément apparaît ou disparaît (bouton Lancer, encadré pare-feu…). Plafonnée à l'écran.
+  // Window height = content height (no empty area at the bottom), recomputed when an element
+  // appears or disappears (launch button, firewall card…). Capped to the screen.
   const main = $('main.pc');
   let lastHeight = 0;
   const fit = () => {
@@ -99,7 +99,7 @@ function render(s) {
     : 'Aucun téléphone connecté';
   $('#mode').textContent = app.mock ? 'Mode démo' : '';
 
-  // Pare-feu : alerte seulement si rien ne prouve que le téléphone passe (aucun connecté).
+  // Firewall: warn only if nothing proves the phone can get through (none connected).
   const fw = app.firewall;
   const fwBad = linkOk && !n && fw && (fw.status === 'blocked' || fw.status === 'missing');
   $('#fwCard').hidden = !fwBad || fwFixing;
@@ -143,7 +143,7 @@ function connect() {
     last = JSON.parse(e.data);
     render(last);
   });
-  // LoLPick ramène sa fenêtre au premier plan, se recharge ou s'arrête : il ferme celle-ci.
+  // LoLPick brings its window back, reloads or quits: it closes this one.
   es.addEventListener('close', () => {
     es.close();
     if (window.__LOLPICK_WINDOW__ && window.ipc) window.ipc.postMessage('close');
@@ -203,5 +203,5 @@ $('#quit').addEventListener('click', async () => {
 render(null);
 loadPair();
 connect();
-// Les adresses réseau peuvent changer (Wi-Fi reconnecté) : rafraîchit le QR de temps en temps.
+// Network addresses can change (Wi-Fi reconnected): refresh the QR code now and then.
 setInterval(loadPair, 60000);

@@ -1,8 +1,8 @@
-// Agrégation de l'état utile du client (phase, lobby, file, ready check, champ select)
-// alimentée par les événements WebSocket du LCU + un sondage de secours.
+// Gathers the useful client state (phase, lobby, queue, ready check, champion select),
+// fed by the LCU WebSocket events plus a fallback poll. The snapshot is what the pages receive.
 import { EventEmitter } from 'node:events';
 
-// Préfixe d'URI d'événement -> ressources à recharger.
+// Event URI prefix -> resources to reload.
 const EVENT_ROUTES = [
   ['/lol-gameflow/v1/gameflow-phase', ['phase']],
   ['/lol-gameflow/v1/session', ['gameflow']],
@@ -43,7 +43,7 @@ export class StateStore extends EventEmitter {
     this.log = log;
     this.s = blank();
     this.static = { champions: [], spells: [], queues: [] };
-    this.names = new Map(); // summonerId -> nom affiché (null = en cours de recherche)
+    this.names = new Map(); // summonerId -> display name (null = lookup in progress)
     this.pending = new Set();
     this.flushTimer = null;
     this.changeTimer = null;
@@ -53,7 +53,7 @@ export class StateStore extends EventEmitter {
     lcu.on('connect', () => this._onConnect());
     lcu.on('disconnect', () => {
       this.lastPhase = null;
-      this.owned = null; // un autre compte peut se connecter ensuite
+      this.owned = null; // another account may sign in next
       this.s = { ...blank(), staticVersion: this.s.staticVersion };
       this._changed();
     });
@@ -65,7 +65,7 @@ export class StateStore extends EventEmitter {
     return { ...this.s, app: this.app, version: this.version };
   }
 
-  // Infos de l'application elle-même (lancement de League, téléphones connectés…).
+  // State of the application itself (League launching, phones connected…).
   setApp(patch) {
     const next = { ...this.app, ...patch };
     if (JSON.stringify(next) === JSON.stringify(this.app)) return;
@@ -100,15 +100,15 @@ export class StateStore extends EventEmitter {
     if (!this.lcu.connected) return;
     this.refresh('phase', ...(PHASE_RESOURCES[this.s.phase] || []));
     if (!this.s.me) this.refresh('me');
-    // Juste après le démarrage du client, certains services (files, sorts) répondent vide :
-    // on recharge tant qu'il manque quelque chose, au plus toutes les 10 s.
+    // Right after the client starts, some services (queues, spells) answer empty:
+    // reload while something is missing, at most every 10 s.
     const st = this.static;
     if ((!st.champions.length || !st.queues.length || !st.spells.length) && Date.now() - (this.staticAt || 0) > 10000) {
       this._loadStatic();
     }
   }
 
-  // Recharge groupée (anti-rebond) des ressources demandées.
+  // Debounced, grouped reload of the requested resources.
   refresh(...names) {
     for (const n of names) this.pending.add(n);
     if (this.flushTimer) return;
@@ -131,9 +131,9 @@ export class StateStore extends EventEmitter {
     this._changed();
   }
 
-  // Chaque lecture d'une ressource reçoit un numéro ; seule la plus récente a le droit d'écrire.
-  // (Deux lectures concurrentes de la session pouvaient se croiser : la plus ancienne arrivait
-  // après la plus récente et réaffichait un état périmé, ex. un survol annulé.)
+  // Each read of a resource gets a number; only the most recent one may write.
+  // (Two concurrent reads of the session could cross: the older one arrived after the newer
+  // one and displayed a stale state again, e.g. a cancelled hover.)
   async _fetch(name) {
     if (!this.lcu.connected) return;
     this.seq ||= {};
@@ -152,14 +152,14 @@ export class StateStore extends EventEmitter {
     if (phase !== 'Matchmaking' && phase !== 'ReadyCheck') this.refresh('search');
   }
 
-  // Lit une ressource et renvoie les [clé, valeur] à appliquer (undefined : rien à faire).
+  // Reads a resource and returns the [key, value] pairs to apply (undefined: nothing to do).
   async _read(name) {
     switch (name) {
       case 'phase':
         return [['phase', (await this._get('/lol-gameflow/v1/gameflow-phase')) || 'None']];
       case 'me': {
         const me = await this._get('/lol-summoner/v1/current-summoner');
-        // Seul ce que la page affiche est diffusé sur le réseau ; les identifiants du compte restent ici.
+        // Only what the page displays is sent over the network; account identifiers stay here.
         this.myPuuid = me?.puuid;
         return [['me', me && { gameName: me.gameName || me.displayName, tagLine: me.tagLine }]];
       }
@@ -208,9 +208,9 @@ export class StateStore extends EventEmitter {
     }
   }
 
-  // En classée, la rotation gratuite n'est pas jouable : on ne garde que les champions possédés
-  // (liste mise en cache 1 min). Si la liste des possédés est illisible ou que le résultat serait
-  // vide, on garde celle du client plutôt que de bloquer tous les picks.
+  // In ranked games the free rotation is not playable: keep owned champions only (list cached
+  // for 1 min). If the owned list cannot be read, or the result would be empty, keep the
+  // client's list rather than blocking every pick.
   async _ownedOnly(ids) {
     if (!this.owned || Date.now() - this.owned.at > 60000) {
       const list = (await this._get('/lol-champions/v1/owned-champions-minimal')) || [];
@@ -224,7 +224,7 @@ export class StateStore extends EventEmitter {
     return out.length ? out : ids;
   }
 
-  // Nom d'invocateur (cache) ; lance la recherche si inconnu puis rediffuse.
+  // Summoner name (cached); starts a lookup if unknown, then broadcasts again.
   _name(summonerId) {
     if (!summonerId) return null;
     if (this.names.has(summonerId)) return this.names.get(summonerId);
@@ -313,13 +313,13 @@ export class StateStore extends EventEmitter {
         this._get('/lol-game-data/assets/v1/champion-summary.json'),
         this._get('/lol-game-data/assets/v1/summoner-spells.json'),
         this._get('/lol-game-queues/v1/queues'),
-        // Postes recommandés par champion, ceux du filtre par rôle du client : { "103": { recommendedPositions: ["MIDDLE"] } }.
+        // Recommended positions per champion, the ones behind the client's role filter: { "103": { recommendedPositions: ["MIDDLE"] } }.
         this._get('/lol-perks/v1/recommended-champion-positions'),
       ]);
       if (!Array.isArray(champs) || !champs.length) return;
       this.static = {
         champions: champs
-          // Les ids >= 10000 sont des variantes de modes spéciaux (ex. Jade_Aatrox = 60266).
+          // Ids >= 10000 are variants for special modes (e.g. Jade_Aatrox = 60266).
           .filter((c) => c.id > 0 && c.id < 10000)
           .map((c) => ({
             id: c.id,
@@ -333,7 +333,7 @@ export class StateStore extends EventEmitter {
           .filter((s) => s.id > 0 && s.iconPath && (s.gameModes || []).length)
           .map((s) => ({ id: s.id, name: s.name, icon: s.iconPath, gameModes: s.gameModes })),
         queues: (queues || [])
-          // Files jouables depuis un lobby normal : pas de TFT, didacticiels ni Clash (700-799, inscription dédiée).
+          // Queues that can be started from a normal lobby: no TFT, tutorials or Clash (700-799, separate sign-up).
           .filter(
             (q) =>
               q.queueAvailability === 'Available' &&

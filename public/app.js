@@ -1,14 +1,15 @@
-// LoLPick : interface mobile. État poussé par le serveur (SSE), actions envoyées en POST /api/action.
+// LoLPick: phone interface. State pushed by the server (SSE), actions sent as POST /api/action.
+// No framework: each screen is mounted once, then updated in place on every state change.
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const view = $('#view');
 
 // ---------------------------------------------------------------------------------------
-// Données
+// Data
 // ---------------------------------------------------------------------------------------
-let S = null; // dernier état reçu
-let receivedAt = 0; // performance.now() à la réception
+let S = null; // last state received
+let receivedAt = 0; // performance.now() when it was received
 let STATIC = { champions: [], spells: [], queues: [], version: -1 };
 const champById = new Map();
 const spellById = new Map();
@@ -26,9 +27,9 @@ const queueName = (id) => queueById.get(id)?.name || QUEUE_FALLBACK[id] || (id ?
 
 const ROLES = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY', 'FILL'];
 const ROLE_NAMES = { TOP: 'Haut', JUNGLE: 'Jungle', MIDDLE: 'Milieu', BOTTOM: 'Bas', UTILITY: 'Support', FILL: 'Remplissage', UNSELECTED: '—' };
-// Icônes officielles du client (rcp-fe-lol-static-assets/svg/position-*.svg, extraites des
-// archives .wad du client), recolorées en currentColor. Remplissage et « non choisi »
-// reproduisent les icônes du sélecteur de rôles du salon (rcp-fe-lol-parties).
+// The client's own position icons (rcp-fe-lol-static-assets/svg/position-*.svg, extracted from the
+// client's .wad archives), recoloured with currentColor. "Fill" and "none" reproduce the icons of
+// the lobby role selector (rcp-fe-lol-parties). Property of Riot Games, not covered by our licence.
 const FILL_BAR = '4,17 6.5,14.6 27.5,14.6 30,17 27.5,19.4 6.5,19.4';
 const ROLE_SVG = {
   TOP: '<path opacity=".5" fill-rule="evenodd" d="M21,14H14v7h7V14Zm5-3V26L11.014,26l-4,4H30V7.016Z"/><polygon points="4 4 4.003 28.045 9 23 9 9 23 9 28.045 4.003 4 4"/>',
@@ -51,7 +52,7 @@ const store = {
 };
 
 // ---------------------------------------------------------------------------------------
-// Utilitaires UI
+// UI helpers
 // ---------------------------------------------------------------------------------------
 function toast(msg, kind = '') {
   const el = document.createElement('div');
@@ -68,7 +69,7 @@ function fmt(sec) {
 
 const elapsed = () => (performance.now() - receivedAt) / 1000;
 
-// Remplace le HTML d'un conteneur seulement s'il a changé (évite les clignotements d'images).
+// Replace a container's HTML only if it changed (avoids flickering images).
 function patch(el, html) {
   if (el && el._html !== html) {
     el.innerHTML = html;
@@ -98,7 +99,7 @@ async function act(type, payload = {}, btn = null) {
 const quiet = (p) => p.catch(() => {});
 let lockInFlight = false;
 
-// Remonte au journal du PC ce qui se passe côté téléphone (erreurs, appuis ignorés) pour le diagnostic.
+// Send what happens on the phone (errors, ignored taps) to the PC's log, for diagnosis.
 function report(event, data = {}) {
   try {
     fetch('/api/clientlog', {
@@ -108,11 +109,11 @@ function report(event, data = {}) {
       keepalive: true,
     }).catch(() => {});
   } catch {
-    /* journal indisponible */
+    /* log unavailable */
   }
 }
 window.addEventListener('error', (e) => {
-  // « Script error. » sans fichier : script d'une autre origine (extension, navigateur), illisible et hors LoLPick.
+  // "Script error." without a file: a script from another origin (extension, browser), unreadable and not ours.
   if (!e.filename && /^Script error\.?$/.test(e.message || '')) return;
   report('erreur JS', { message: e.message, source: `${e.filename}:${e.lineno}` });
 });
@@ -130,7 +131,7 @@ function closeSheet() {
 let sheetState = null;
 
 function vibrate(pattern) {
-  try { navigator.vibrate?.(pattern); } catch { /* non supporté */ }
+  try { navigator.vibrate?.(pattern); } catch { /* not supported */ }
 }
 let audioCtx = null;
 function beep() {
@@ -148,14 +149,14 @@ function beep() {
       o.start(t + i);
       o.stop(t + i + 0.18);
     }
-  } catch { /* audio bloqué tant que l'utilisateur n'a pas touché la page */ }
+  } catch { /* audio stays blocked until the user touches the page */ }
 }
-// Anti-veille : écran du téléphone gardé allumé pendant la file, la partie trouvée et la sélection
-// des champions. En veille, la page est coupée du PC : elle ne peut ni sonner ni accepter la partie.
-// L'API Wake Lock n'existe qu'en HTTPS (ou sur le PC lui-même) ; LoLPick est servi en http:// sur le
-// réseau local, d'où le repli éprouvé : une vidéo noire et muette lue en boucle, que ni Android ni
-// iPhone n'interrompent par la mise en veille. Lue depuis un blob : Safari exige sinon que le serveur
-// gère les requêtes partielles (Range).
+// Keep awake: the phone screen stays on during the queue, the ready check and champion select.
+// A sleeping page is cut off from the PC: it can neither ring nor accept the game.
+// The Wake Lock API only exists over HTTPS (or on the PC itself) and LoLPick is served over http://
+// on the local network, hence the usual workaround: a muted black video playing in a loop, which
+// stops the phone from going to sleep. It is played from a blob because Safari otherwise requires
+// the server to support Range requests.
 const awake = { want: false, lock: null, video: null, active: false };
 function setAwakeActive() {
   const active = !!awake.lock || (!!awake.video && !awake.video.paused);
@@ -172,7 +173,7 @@ async function wakeNow() {
       awake.lock = await navigator.wakeLock.request('screen');
       awake.lock.addEventListener('release', () => { awake.lock = null; setAwakeActive(); });
       return setAwakeActive();
-    } catch { /* refusé (batterie faible…) : repli sur la vidéo */ }
+    } catch { /* refused (low battery…): fall back to the video */ }
   }
   if (!awake.video) {
     const v = Object.assign(document.createElement('video'), { muted: true, loop: true, playsInline: true });
@@ -188,7 +189,7 @@ async function wakeNow() {
       v.src = URL.createObjectURL(await (await fetch('/awake.mp4')).blob());
     } catch { return; }
   }
-  if (awake.video.paused) awake.video.play().catch(() => { /* attend un appui sur l'écran */ });
+  if (awake.video.paused) awake.video.play().catch(() => { /* waits for a tap on the screen */ });
 }
 function keepAwake(on) {
   if (on === awake.want) return;
@@ -200,14 +201,14 @@ function keepAwake(on) {
   setAwakeActive();
 }
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && wakeNow());
-// Sans appui préalable, certains téléphones (iPhone en mode économie d'énergie) refusent la lecture.
+// Without a prior tap some phones (iPhone in Low Power Mode) refuse to play it.
 document.addEventListener('pointerdown', () => awake.want && !awake.active && wakeNow(), true);
 
-// Débloque l'audio au premier contact.
+// Unlock audio on the first touch.
 document.addEventListener('pointerdown', () => { if (!audioCtx) try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch {} }, { once: true });
 
 // ---------------------------------------------------------------------------------------
-// Écrans
+// Screens
 // ---------------------------------------------------------------------------------------
 const screens = {};
 
@@ -236,7 +237,7 @@ screens.lost = {
   },
 };
 
-// ----- Accueil : choix de la file, des rôles, lancement --------------------------------
+// ----- Home: queue, roles, start --------------------------------------------------
 let rolesOptimistic = null; // { first, second, until }
 
 screens.home = {
@@ -258,7 +259,7 @@ screens.home = {
   update(s) {
     const lobby = s.lobby;
     $('#fixedCard').hidden = !fixedAvailable;
-    // Files
+    // Queues
     const avail = STATIC.queues.length ? STATIC.queues : QUEUE_ORDER.map((id) => ({ id, name: QUEUE_FALLBACK[id] }));
     const main = QUEUE_ORDER.map((id) => avail.find((q) => q.id === id)).filter(Boolean);
     const seen = new Set();
@@ -275,7 +276,7 @@ screens.home = {
           : ''),
     );
 
-    // Rôles
+    // Roles
     const showRoles = !!lobby?.showPositionSelector;
     $('#rolesCard').hidden = !showRoles;
     let first = lobby?.localMember?.first || 'UNSELECTED';
@@ -294,7 +295,7 @@ screens.home = {
       $('#role2wrap').hidden = first === 'FILL';
     }
 
-    // Groupe
+    // Party
     const members = lobby?.members || [];
     $('#partyCard').hidden = members.length < 2;
     patch(
@@ -306,7 +307,7 @@ screens.home = {
         .join(''),
     );
 
-    // Barre d'action
+    // Action bar
     let hint = '';
     let disabled = false;
     if (!lobby) { hint = 'Choisis un mode de jeu'; disabled = true; }
@@ -322,7 +323,7 @@ screens.home = {
   },
 };
 
-// ----- Recherche en cours ----------------------------------------------------------------
+// ----- Searching -----------------------------------------------------------------
 screens.queue = {
   mount(el) {
     el.innerHTML = `<div class="center">
@@ -357,7 +358,7 @@ screens.queue = {
   },
 };
 
-// ----- Ready check ---------------------------------------------------------------------------
+// ----- Ready check ---------------------------------------------------------------
 const RC_TOTAL = 12;
 screens.ready = {
   mount(el) {
@@ -391,25 +392,25 @@ screens.ready = {
   },
 };
 
-// ----- Champ select ----------------------------------------------------------------------------
+// ----- Champion select -----------------------------------------------------------
 const cs = {
   gameId: null,
   planned: { ban: 0, pick: 0 },
   autoHovered: new Set(),
   query: '',
-  pos: null, // filtre par poste (TOP…UTILITY), comme le client ; null = tous
+  pos: null, // position filter (TOP…UTILITY), like the client; null = all
   tiles: new Map(),
   gridVersion: -1,
   lastTurnKey: null,
-  pending: null, // { actionId, championId, at } : survol envoyé, pas encore confirmé par le client
+  pending: null, // { actionId, championId, at }: hover sent, not yet confirmed by the client
 };
 
 const PHASE_LABEL = { PLANNING: 'Déclaration', BAN_PICK: 'Bans & choix', FINALIZATION: 'Finalisation', GAME_STARTING: 'Lancement' };
 const norm = (t) => (t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
-// État local d'une champ select (préparations, survols envoyés…). Remis à zéro à chaque
-// nouvelle champ select : les numéros d'action recommencent à 1 et le gameId peut rester à 0,
-// donc ceux d'une champ select précédente (dodge) ne doivent pas être réutilisés.
+// Local state of one champion select (planned picks, hovers sent…). Reset for every new one:
+// action numbers restart at 1 and gameId may stay 0, so those of a previous champion select
+// (dodge) must not be reused.
 function resetChampSelect() {
   cs.planned = { ban: 0, pick: 0 };
   cs.autoHovered.clear();
@@ -425,8 +426,8 @@ function csDerive(s) {
   const flat = se.actions.flat();
   const me = se.localPlayerCellId;
   const planning = se.timer?.phase === 'PLANNING';
-  // En classée, le client marque déjà les bans « en cours » pendant la déclaration (PLANNING) :
-  // ce n'est pas encore le tour de bannir, c'est le moment de déclarer son pick.
+  // In ranked, the client already marks bans "in progress" during PLANNING: it is not yet the turn
+  // to ban, it is the moment to declare a pick.
   const myCurrent = planning
     ? null
     : flat.find((a) => a.actorCellId === me && a.isInProgress && !a.completed && (a.type === 'ban' || a.type === 'pick'));
@@ -526,7 +527,7 @@ screens.cs = {
     const mine = d.myCell?.championId || (d.myPick?.completed ? d.myPick.championId : 0);
     if (mine) screens.ingame.lastChamp = mine;
 
-    // Tour qui commence : vibration + survol auto du champion préparé.
+    // Turn starting: vibrate + automatically hover the planned champion.
     const turnKey = d.myCurrent ? `${d.myCurrent.id}` : null;
     if (turnKey && turnKey !== cs.lastTurnKey) {
       vibrate([200, 100, 200]);
@@ -541,7 +542,7 @@ screens.cs = {
       else if (planned) toast(`${champName(planned)} ${why} : choisis un autre champion`, 'error');
     }
 
-    // En-tête
+    // Header
     const timer = d.se.timer || {};
     $('#csPhase').textContent = PHASE_LABEL[timer.phase] || timer.phase || '';
     const st = $('#csStatus');
@@ -559,7 +560,7 @@ screens.cs = {
     st.textContent = status;
     st.className = cls;
 
-    // Équipes
+    // Teams
     patch($('#teamAlly'), `<div class="team-head"><span>Ton équipe</span>${bansHtml(d, true)}</div>${d.se.myTeam.map((c) => slotHtml(c, d, true)).join('')}`);
     patch(
       $('#teamEnemy'),
@@ -568,7 +569,7 @@ screens.cs = {
       }`,
     );
 
-    // Panneau perso : sorts, banc (ARAM), relance
+    // Own panel: spells, bench (ARAM), reroll
     const me = d.myCell;
     const lockedPick = d.myPick?.completed ? d.myPick.championId || me?.championId : 0;
     patch(
@@ -586,7 +587,7 @@ screens.cs = {
         : '<span class="muted">Spectateur</span>',
     );
 
-    // Sélecteur de champions
+    // Champion picker
     const picker = $('#picker');
     picker.hidden = !d.mode;
     picker.classList.toggle('mode-ban', d.mode === 'ban');
@@ -601,7 +602,7 @@ screens.cs = {
       updateTiles(d, s);
     }
 
-    // Barre d'action
+    // Action bar
     renderActionBar(d, s);
     this.tick();
   },
@@ -618,8 +619,8 @@ screens.cs = {
   },
 };
 
-// Sélection faite sur le téléphone mais pas encore confirmée par le client : on la garde affichée
-// quelques secondes, sinon la mise à jour suivante (antérieure au survol) l'effacerait.
+// Selection made on the phone but not yet confirmed by the client: keep showing it for a few
+// seconds, otherwise the next update (older than the hover) would erase it.
 const PENDING_MS = 4000;
 function pendingFor(actionId) {
   const p = cs.pending;
@@ -632,23 +633,23 @@ function selectedFor(d) {
   return d.mode ? cs.planned[d.mode] || 0 : 0;
 }
 
-// null si le champion est sélectionnable, sinon la raison (affichée au toucher).
-// Règles (recalculées à chaque mise à jour de la session) :
-// - ban : tout champion qui n'est pas déjà banni ;
-// - pick : ni banni, ni déjà choisi, et jouable (possédé ; en partie normale, aussi la rotation gratuite,
-//   jamais en classée : le serveur filtre la liste).
+// null if the champion can be selected, otherwise the reason (shown on tap).
+// Rules (recomputed on every session update):
+// - ban: any champion not banned yet;
+// - pick: neither banned nor taken, and playable (owned; outside ranked also the free rotation,
+//   never in ranked: the server filters the list).
 function unavailableReason(id, mode, d, s) {
   if (d.banned.has(id)) return 'déjà banni';
   if (mode === 'ban') return null;
   if (d.picked.has(id) && d.myCell?.championId !== id) return 'déjà choisi';
-  // pickable : champions jouables dans cette file (voir StateStore._ownedOnly). Le client peut renvoyer [-1]
-  // pour dire « tous » : une liste vide ou contenant -1 ne restreint rien.
+  // pickable: champions playable in this queue (see StateStore._ownedOnly). The client may send [-1]
+  // meaning "all": an empty list or one containing -1 restricts nothing.
   const set = pickableSet(s.pickable);
   if (mode === 'pick' && set && !set.has(id)) return 'non possédé';
   return null;
 }
-// Liste des jouables en Set, recalculée seulement quand le serveur en envoie une nouvelle
-// (la grille la consulte pour chaque champion à chaque mise à jour).
+// Playable list as a Set, rebuilt only when the server sends a new one (the grid looks it up for
+// every champion on every update).
 let pickableCache = { list: null, set: null };
 function pickableSet(list) {
   if (pickableCache.list !== list) pickableCache = { list, set: list?.length && !list.includes(-1) ? new Set(list) : null };
@@ -659,7 +660,7 @@ const isAvailable = (id, mode, d, s) => !unavailableReason(id, mode, d, s);
 const POSITIONS = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY'];
 
 function renderPosFilter() {
-  // Postes : seulement si le client les fournit (sinon le filtre masquerait tout). « Tous » retire le filtre.
+  // Positions: only if the client provides them (otherwise the filter would hide everything). "All" clears it.
   const pos = $('#posFilter');
   pos.hidden = !STATIC.champions.some((c) => c.positions?.length);
   patch(
@@ -674,7 +675,7 @@ function buildGrid() {
   if (!grid || (cs.gridVersion === STATIC.version && cs.tiles.size)) return;
   cs.gridVersion = STATIC.version;
   cs.tiles.clear();
-  renderPosFilter(); // la rangée des postes dépend des données chargées
+  renderPosFilter(); // the position row depends on the loaded data
   const favs = store.favs;
   const list = [...STATIC.champions].sort((a, b) => (favs.has(b.id) - favs.has(a.id)) || a.name.localeCompare(b.name));
   grid.innerHTML = list.length ? '' : '<div class="grid-empty">Chargement des champions…</div>';
@@ -722,8 +723,8 @@ function updateTiles(d, s) {
   }
 }
 
-// La barre d'action garde les mêmes éléments (bouton compris) : seuls leurs contenus changent.
-// Remplacer le bouton à chaque mise à jour du client faisait perdre les appuis.
+// The action bar keeps the same elements (button included), only their content changes:
+// replacing the button on every client update lost taps.
 function renderActionBar(d, s) {
   const wrap = $('#csActionWrap');
   if (!d.myCurrent) {
@@ -751,7 +752,7 @@ function onChampTap(id) {
     return report('tap ignoré', { id, mode: d.mode, raison: why });
   }
   if (d.myCurrent) {
-    // Survol immédiat (visible par l'équipe), verrouillage via le bouton.
+    // Immediate hover (visible to the team); locking in goes through the button.
     const actionId = d.myCurrent.id;
     cs.pending = { actionId, championId: id, at: Date.now() };
     updateTiles(d, S);
@@ -780,7 +781,7 @@ function toggleFav(id) {
   store.favs = favs;
   cs.tiles.get(id)?.classList.toggle('fav', favs.has(id));
   toast(favs.has(id) ? `★ ${champName(id)} ajouté aux favoris` : `${champName(id)} retiré des favoris`);
-  // Réordonne : favoris en premier.
+  // Reorder: favourites first.
   cs.gridVersion = -1;
   buildGrid();
   if (screens.cs.d && S) updateTiles(screens.cs.d, S);
@@ -809,7 +810,7 @@ function renderSpellSheet() {
       .join('')}</div>`);
 }
 
-// ----- En partie / fin de partie ------------------------------------------------------------
+// ----- In game / end of game -----------------------------------------------------
 function myChampion(s) {
   return s.session?.myTeam?.find((c) => c.cellId === s.session.localPlayerCellId)?.championId || s.gameflow?.myChampionId || screens.ingame.lastChamp || 0;
 }
@@ -846,7 +847,7 @@ screens.loading = {
 };
 
 // ---------------------------------------------------------------------------------------
-// Routage des écrans
+// Screen routing
 // ---------------------------------------------------------------------------------------
 let current = null;
 let link = 'connecting'; // connecting | ok | lost
@@ -890,7 +891,7 @@ function render() {
   if (S) screens[key].update?.(S);
   if (sheetState?.kind === 'spells') renderSpellSheet();
 
-  // Barre du haut
+  // Top bar
   $('#dot').className = 'dot ' + (link === 'ok' ? (S?.connected ? 'ok' : 'wait') : '');
   $('#dot').title = link !== 'ok' ? 'Connexion au PC perdue' : S?.connected ? 'Client League connecté' : 'Client League non détecté';
   $('#who').textContent = S?.me ? S.me.gameName + (S.me.tagLine ? ` #${S.me.tagLine}` : '') : '';
@@ -899,11 +900,11 @@ function render() {
   banner.textContent = 'Connexion au PC perdue — reconnexion…';
 }
 
-// Horloge : minuteurs locaux entre deux mises à jour.
+// Clock: local timers between two updates.
 setInterval(() => screens[current]?.tick?.(), 250);
 
 // ---------------------------------------------------------------------------------------
-// Connexion au serveur
+// Connection to the server
 // ---------------------------------------------------------------------------------------
 let staticLoading = null;
 async function loadStatic(version) {
@@ -920,12 +921,12 @@ async function loadStatic(version) {
     STATIC.spells.forEach((sp) => spellById.set(sp.id, sp));
     STATIC.queues.forEach((q) => queueById.set(q.id, q));
     if (current) {
-      // Force un rendu complet avec les noms/icônes.
+      // Force a full re-render with the names and icons.
       current = null;
       render();
     }
   } catch {
-    /* réessayé à la prochaine mise à jour */
+    /* retried on the next update */
   } finally {
     staticLoading = null;
   }
@@ -934,7 +935,7 @@ async function loadStatic(version) {
 let es = null;
 let retryTimer = null;
 const retry = () => {
-  clearTimeout(retryTimer); // une seule tentative programmée (retour au premier plan + erreur)
+  clearTimeout(retryTimer); // a single scheduled attempt (return to foreground + error)
   retryTimer = setTimeout(connect, 2000);
 };
 async function connect() {
@@ -964,13 +965,13 @@ async function connect() {
   };
 }
 
-// Retour au premier plan (téléphone mis en veille) : resynchronise.
+// Back to the foreground (phone was asleep): resynchronise.
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && (!es || es.readyState === EventSource.CLOSED || link !== 'ok')) connect();
 });
 
 // ---------------------------------------------------------------------------------------
-// Interactions (délégation)
+// Interactions (event delegation)
 // ---------------------------------------------------------------------------------------
 let longPressTimer = null;
 let longPressFired = false;
@@ -1039,7 +1040,7 @@ document.addEventListener('click', async (e) => {
       if (longPressFired) { longPressFired = false; return; }
       return onChampTap(id);
     case 'pos':
-      cs.pos = el.dataset.role && cs.pos !== el.dataset.role ? el.dataset.role : null; // « Tous » ou 2e appui : retire le filtre
+      cs.pos = el.dataset.role && cs.pos !== el.dataset.role ? el.dataset.role : null; // "All" or a second tap clears the filter
       renderPosFilter();
       return applyGridFilter();
     case 'lock': {
@@ -1051,7 +1052,7 @@ document.addEventListener('click', async (e) => {
         toast(champ ? `${champName(champ)} : ${why}` : 'Touche d’abord un champion dans la liste', 'error');
         return report('verrouillage ignoré', { champ, raison: why });
       }
-      // Un seul verrouillage à la fois : le serveur vérifie le résultat (jusqu'à quelques secondes).
+      // One lock at a time: the server checks the result (up to a few seconds).
       if (lockInFlight) return;
       lockInFlight = true;
       el.textContent = d.myCurrent.type === 'ban' ? 'Bannissement…' : 'Verrouillage…';
@@ -1092,7 +1093,7 @@ document.addEventListener('click', async (e) => {
   }
 });
 
-// Appairage (visible seulement sur le PC) : QR code pour le téléphone.
+// Pairing (only visible on the PC): QR code for the phone.
 if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
   const btn = $('#pairBtn');
   btn.hidden = false;
@@ -1112,7 +1113,7 @@ if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
   });
 }
 
-// Ouvert via l'IP du PC : si le nom fixe lolpick.local répond depuis ce téléphone, on propose d'y passer.
+// Opened through the PC's IP: if lolpick.local answers from this phone, offer to switch to it.
 let fixedAvailable = false;
 async function probeFixedName() {
   if (!/^\d+\.\d+\.\d+\.\d+$/.test(location.hostname) || localStorage.getItem('lolpick.fixedDismissed')) return;
@@ -1123,7 +1124,7 @@ async function probeFixedName() {
     fixedAvailable = true;
     render();
   } catch {
-    /* nom non résolu par ce téléphone : on reste sur l'IP */
+    /* name not resolved by this phone: stay on the IP */
   } finally {
     clearTimeout(timer);
   }

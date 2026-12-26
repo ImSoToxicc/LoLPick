@@ -7,14 +7,14 @@
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/app.css" />
     <style>
-      /* Compacte : tient dans ~600 px de haut (écran 1366×768 à 125 %), défile au-delà. */
+      /* Compact: fits in ~600 px of height (1366×768 screen at 125%), scrolls beyond. */
       html, body { height: 100%; }
       body { display: flex; flex-direction: column; overflow: hidden; }
-      /* Hauteur naturelle : la fenêtre native s'ajuste au contenu ; au-delà de l'écran, défilement. */
+      /* Natural height: the native window matches the content; scrolls if taller than the screen. */
       main.pc { flex: none; overflow-y: auto; width: 100%; max-height: calc(100vh - 42px); }
 
-      /* Barre de titre : logo + nom à gauche, boutons de fenêtre à droite (fenêtre sans cadre).
-         Toute la barre sert de poignée de déplacement (fenêtre à taille fixe). */
+      /* Title bar: logo + name on the left, window buttons on the right (frameless window).
+         The whole bar is a drag handle (the window has a fixed size). */
       .titlebar {
         flex: none; display: flex; align-items: center; height: 42px; padding-left: 12px;
         background: rgba(7, 11, 20, 0.95); border-bottom: 1px solid rgba(200, 170, 110, 0.15);

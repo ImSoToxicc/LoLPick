@@ -1,5 +1,6 @@
-// LoLPick : serveur HTTP local (accessible depuis le réseau local) qui pilote le client League.
-// Mode application (LoLPick.exe, ou --app) : ouvre une fenêtre de statut sur le PC et s'arrête quand on la ferme.
+// LoLPick: local HTTP server, reachable from the local network, that drives the League client.
+// App mode (LoLPick.exe, or --app): opens a status window on the PC and lives in the notification area.
+// Without it (npm start / npm run demo) everything runs in the console, for development.
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -24,17 +25,17 @@ const APP_MODE = IS_SEA || process.argv.includes('--app');
 const MOCK = process.argv.includes('--mock');
 const ROOT = IS_SEA ? path.dirname(process.execPath) : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC_DIR = path.join(ROOT, 'public');
-// L'exe est portable : sa config va dans %LOCALAPPDATA%\LoLPick (pas à côté de l'exe).
+// The exe is portable: its settings live in %LOCALAPPDATA%\LoLPick, not next to the exe.
 const DATA_DIR = IS_SEA ? path.join(process.env.LOCALAPPDATA || os.homedir(), 'LoLPick') : path.join(ROOT, 'data');
 const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
-// --- Journal : console en développement, fichier en mode application (pas de console visible) ---
-// Le fichier n'est (re)créé qu'au démarrage effectif du serveur : une 2e instance ne l'écrase pas.
+// --- Logging: console in development, file in app mode (there is no visible console) ---
+// The file is only (re)created once the server really starts, so a 2nd instance does not wipe it.
 const LOG_FILE = path.join(DATA_DIR, 'lolpick.log');
 let logStream = null;
 let logSize = 0;
-const LOG_MAX = 5 * 1024 * 1024; // un appareil du réseau qui inonde de requêtes ne doit pas remplir le disque
+const LOG_MAX = 5 * 1024 * 1024; // a device flooding the server with requests must not fill the disk
 const log = (...a) => {
   const line = `${new Date().toLocaleTimeString('fr-FR')} ${a.join(' ')}\n`;
   if (logStream) {
@@ -51,15 +52,15 @@ if (APP_MODE) {
   process.on('unhandledRejection', (e) => log('[rejet]', e?.stack || e));
 }
 
-// --- Configuration (port) ------------------------------------------------------------
+// --- Settings (port only) -----------------------------------------------------------
 function loadConfig() {
   let cfg = {};
   try {
     cfg = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
   } catch {
-    /* première exécution */
+    /* first run */
   }
-  // Seul réglage : le port. (Les anciennes clés token / pin / auth sont abandonnées.)
+  // The only setting is the port. Keys written by older versions are dropped.
   const merged = { port: Number(cfg.port) || 8787 };
   if (JSON.stringify(merged) !== JSON.stringify(cfg)) fs.writeFileSync(CONFIG_FILE, JSON.stringify(merged, null, 2));
   return merged;
@@ -69,7 +70,7 @@ const portArg = process.argv.find((a) => a.startsWith('--port='));
 if (portArg) config.port = Number(portArg.split('=')[1]);
 let port = config.port;
 
-// --- Utilitaires HTTP ------------------------------------------------------------------
+// --- HTTP helpers --------------------------------------------------------------------
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -119,13 +120,13 @@ function isLocal(req) {
   return a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
 }
 
-// Accès libre sur le réseau local, mais pas depuis n'importe quelle page web :
-// - Host : seulement une adresse IP, localhost, un nom en .local ou le nom du PC. Bloque le
-//   « DNS rebinding » (un site dont le nom pointe soudain vers 127.0.0.1 ou l'IP du PC).
-// - Origin : une requête envoyée par une autre page (site malveillant ouvert sur le PC ou le
-//   téléphone) est refusée ; les pages de LoLPick sont de même origine.
+// Open to the local network, but not to any web page:
+// - Host: only an IP address, localhost, a .local name or this PC's name. This blocks
+//   "DNS rebinding" (a website whose name suddenly points to 127.0.0.1 or to the PC's IP).
+// - Origin: a request sent by another page (a malicious site opened on the PC or the phone)
+//   is refused; LoLPick's own pages are same-origin.
 const PC_NAME = os.hostname().toLowerCase();
-// Pas d'affichage dans une autre page (clickjacking), pas de contenu chargé depuis l'extérieur.
+// Never shown inside another page (clickjacking), nothing loaded from the outside.
 const SECURITY_HEADERS = {
   'Content-Security-Policy':
     "default-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; connect-src 'self' http://lolpick.local:*; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -135,12 +136,12 @@ const SECURITY_HEADERS = {
 };
 function hostAllowed(req) {
   const host = String(req.headers.host || '').toLowerCase().replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
-  if (!host) return true; // client HTTP/1.0 sans Host (outils)
+  if (!host) return true; // HTTP/1.0 client without a Host header (tools)
   return net.isIP(host) !== 0 || host === 'localhost' || host.endsWith('.local') || host === PC_NAME || host === `${PC_NAME}.lan`;
 }
 function originAllowed(req) {
   const origin = req.headers.origin;
-  if (!origin || origin === 'null') return !origin; // « null » : page locale / sandbox → refus
+  if (!origin || origin === 'null') return !origin; // "null" origin = local file or sandboxed frame: refused
   try {
     return new URL(origin).host.toLowerCase() === String(req.headers.host || '').toLowerCase();
   } catch {
@@ -150,7 +151,7 @@ function originAllowed(req) {
 
 function lanAddresses() {
   const out = lanInterfaces().map(({ name, address }) => ({ name, address }));
-  // Les réseaux domestiques classiques en premier, les adaptateurs virtuels (WSL, VPN…) ensuite.
+  // Typical home networks first, virtual adapters (WSL, VPN…) last.
   const score = (a) =>
     (/^192\.168\./.test(a.address) ? 0 : /^10\./.test(a.address) ? 1 : 2) + (/vEthernet|WSL|VirtualBox|VMware|Hyper-V/i.test(a.name) ? 5 : 0);
   return out.sort((a, b) => score(a) - score(b));
@@ -158,7 +159,7 @@ function lanAddresses() {
 
 const pairUrl = (address) => `http://${address}:${port}/`;
 
-// Fichiers de l'interface : embarqués dans l'exe, ou lus dans public/ en développement.
+// Interface files: embedded in the exe, or read from public/ in development.
 async function readPublic(rel) {
   if (IS_SEA) {
     try {
@@ -174,7 +175,7 @@ async function readPublic(rel) {
   }
 }
 
-// --- Démarrage : instance unique ------------------------------------------------------
+// --- Startup: single instance ----------------------------------------------------------
 function probeExisting(p) {
   return new Promise((resolve) => {
     const req = http.get({ host: '127.0.0.1', port: p, path: '/api/ping', timeout: 800 }, (res) => {
@@ -187,21 +188,21 @@ function probeExisting(p) {
   });
 }
 
-// 127.0.0.1 plutôt que localhost : localhost peut d'abord tenter ::1 (IPv6), où LoLPick n'écoute pas.
+// 127.0.0.1 rather than localhost: localhost may try ::1 (IPv6) first, where LoLPick does not listen.
 const pcUrl = () => `http://127.0.0.1:${port}/pc.html`;
 
-// --- Fenêtre PC -----------------------------------------------------------------------
-// De préférence la fenêtre sans cadre (native/window, WebView2) embarquée dans l'exe ;
-// sinon (WebView2 absent, hôte introuvable) le navigateur en mode application.
+// --- PC window -------------------------------------------------------------------------
+// Preferably the frameless window (native/window, WebView2) embedded in the exe;
+// otherwise (no WebView2, host not found) a browser in "app" mode.
 const BIN_DIR = path.join(DATA_DIR, 'bin');
 
-// Extrait un fichier embarqué dans l'exe vers le dossier de données, s'il a changé.
+// Writes a file embedded in the exe to the data folder, if it changed.
 function extractAsset(name, dest) {
   const data = Buffer.from(sea.getAsset(name));
   try {
     if (fs.readFileSync(dest).equals(data)) return dest;
   } catch {
-    /* absent */
+    /* not there yet */
   }
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.writeFileSync(dest, data);
@@ -241,7 +242,7 @@ function openWindow() {
   proc.stdin.on('error', () => {});
   const failed = (why) => {
     if (hostProc === proc) hostProc = null;
-    // Échec immédiat (WebView2 absent…) : on bascule sur le navigateur pour toute la session.
+    // Immediate failure (no WebView2…): use the browser for the rest of the session.
     if (Date.now() - started < 5000 && !hostBroken) {
       hostBroken = true;
       log(`[fenêtre] fenêtre native indisponible (${why}) : navigateur en secours`);
@@ -255,7 +256,7 @@ function openWindow() {
   });
 }
 
-// Ferme la fenêtre native si elle est ouverte (arrêt, rechargement).
+// Closes the native window if it is open (quit, reload).
 function closeHostWindow() {
   if (hostProc) {
     hostProc.stdin.write('close\n');
@@ -263,8 +264,8 @@ function closeHostWindow() {
   }
 }
 
-// (pas de top-level await : le bundle de l'exe est en CommonJS)
-// Instance unique : LoLPick a pu prendre un port voisin si 8787 était occupé.
+// (no top-level await: the exe bundle is CommonJS)
+// Single instance: LoLPick may have taken a neighbouring port if 8787 was busy.
 async function findRunning() {
   if (!APP_MODE) return false;
   for (let p = config.port; p < config.port + 11; p++) {
@@ -277,7 +278,7 @@ async function findRunning() {
 }
 findRunning().then((running) => {
   if (running) {
-    // LoLPick tourne déjà : on lui demande de montrer sa fenêtre.
+    // LoLPick is already running: ask it to show its window.
     log('[app] déjà lancé, affichage de la fenêtre existante');
     const req = http.request({ host: '127.0.0.1', port, path: '/api/show', method: 'POST', timeout: 1500 }, () => process.exit(0));
     req.on('error', () => {
@@ -290,11 +291,11 @@ findRunning().then((running) => {
 
 function start() {
   if (APP_MODE) {
-    // La session précédente est gardée (lolpick.prev.log), utile après un plantage.
+    // The previous session's log is kept (lolpick.prev.log), useful after a crash.
     try {
       fs.renameSync(LOG_FILE, path.join(DATA_DIR, 'lolpick.prev.log'));
     } catch {
-      /* pas de journal précédent */
+      /* no previous log */
     }
     logStream = fs.createWriteStream(LOG_FILE, { flags: 'w' });
   }
@@ -302,7 +303,7 @@ function start() {
   const store = new StateStore(lcu, { log });
   lcu.start();
 
-  // --- Lancement de League ---------------------------------------------------------------
+  // --- Launching League -----------------------------------------------------------------
   let launchTimer = null;
   const refreshCanLaunch = () => store.setApp({ canLaunch: MOCK || !!findRiotClient(), mock: MOCK });
   refreshCanLaunch();
@@ -323,10 +324,10 @@ function start() {
     log('[app] lancement de League of Legends');
     store.setApp({ launching: true });
     clearTimeout(launchTimer);
-    launchTimer = setTimeout(() => store.setApp({ launching: false }), 180000); // = délai de launchLeague
+    launchTimer = setTimeout(() => store.setApp({ launching: false }), 180000); // same delay as launchLeague
   }
 
-  // --- Pare-feu Windows (vérifié au démarrage et à chaque ouverture de la fenêtre PC) --------
+  // --- Windows Firewall (checked at startup and whenever the PC window opens) ------------
   let firewallCheckedAt = 0;
   async function refreshFirewall(force = false) {
     if (!force && Date.now() - firewallCheckedAt < 30000) return;
@@ -340,17 +341,17 @@ function start() {
   let clientLogWindow = 0;
   let clientLogCount = 0;
 
-  // --- Assets du client (icônes champions / sorts) via proxy en cache -----------------
+  // --- Client assets (champion / spell icons) through a caching proxy -------------------
   const assetCache = new Map();
   const ASSET_CACHE_MAX = 64 * 1024 * 1024;
   let assetCacheSize = 0;
-  const assetLoading = new Map(); // une seule lecture par icône, même demandée par plusieurs téléphones
+  const assetLoading = new Map(); // one read per icon, even when several phones ask for it
   async function fetchAsset(urlPath) {
     const r = await lcu.request('GET', urlPath, undefined, { raw: true });
     if (r.status !== 200) return null;
     const hit = { data: r.data, type: r.contentType || 'image/png' };
     assetCache.set(urlPath, hit);
-    // Les plus anciennes d'abord : la mémoire reste bornée quoi qu'un appareil demande.
+    // Oldest first: memory stays bounded whatever a device asks for.
     for (assetCacheSize += hit.data.length; assetCacheSize > ASSET_CACHE_MAX; ) {
       const [key, old] = assetCache.entries().next().value;
       assetCache.delete(key);
@@ -359,7 +360,7 @@ function start() {
     return hit;
   }
   async function serveAsset(req, res, urlPath) {
-    // Pas de « % » : aucun encodage ne peut contourner le filtre (« ..%2f »).
+    // No "%" allowed: no encoding can slip past the filter ("..%2f"). Images only.
     if (!/^\/lol-game-data\/assets\/[\w\-./]+\.(png|jpe?g|svg|webp)$/i.test(urlPath) || urlPath.includes('..')) return send(res, 400, 'chemin invalide');
     let hit = assetCache.get(urlPath);
     if (!hit) {
@@ -376,8 +377,8 @@ function start() {
     res.end(hit.data);
   }
 
-  // --- SSE ------------------------------------------------------------------------------
-  const clients = new Map(); // res -> { pc, local }
+  // --- Server-Sent Events: live state pushed to the pages ---------------------------------
+  const clients = new Map(); // response -> { pc, local }
   const MAX_STREAMS = 100;
   let pcSeen = false;
   let quitTimer = null;
@@ -390,7 +391,7 @@ function start() {
   setInterval(() => {
     for (const res of clients.keys()) stream(res, ': ping\n\n');
   }, 15000);
-  // Un client qui ne lit plus ferait grossir la file d'envoi sans limite : on le déconnecte.
+  // A client that stopped reading would grow the send queue forever: drop it.
   function stream(res, data) {
     if (res.writableLength > 1024 * 1024) res.destroy();
     else res.write(data);
@@ -405,12 +406,12 @@ function start() {
     if (!APP_MODE || !pcSeen) return;
     const n = [...clients.values()].filter((c) => c.pc).length;
     const before = lastPcCount;
-    if (n === before) return; // un téléphone qui se (dé)connecte ne concerne pas la fenêtre PC
+    if (n === before) return; // a phone (dis)connecting does not concern the PC window
     log(`[app] fenêtres PC ouvertes : ${(lastPcCount = n)}`);
     clearTimeout(quitTimer);
     if (n > 0) return;
-    // Fenêtre fermée (délai pour laisser passer un rechargement de la page) : LoLPick reste dans
-    // la zone de notification ; sans icône (PowerShell indisponible), il s'arrête comme avant.
+    // Window closed (delayed, so that a page reload does not count): LoLPick stays in the
+    // notification area; without a tray icon (no PowerShell), it quits.
     quitTimer = setTimeout(() => {
       if (tray?.alive) {
         if (!hiddenNotified) {
@@ -425,25 +426,25 @@ function start() {
     }, 2500);
   }
 
-  // Demande aux fenêtres PC ouvertes de se fermer (event SSE « close »).
+  // Asks the open PC windows to close themselves (SSE "close" event).
   function closePcWindows() {
     for (const [res, c] of clients) if (c.pc) res.write('event: close\ndata: {}\n\n');
   }
 
-  // Ouvre la fenêtre, ou la ramène devant : on ferme l'ancienne et on en rouvre une neuve,
-  // seul moyen fiable de la mettre au premier plan depuis un autre processus.
+  // Opens the window, or brings it to the front: with the fallback browser the old one is closed
+  // and a new one opened, the only reliable way to get focus from another process.
   let lastShow = 0;
   function showWindow() {
     if (Date.now() - lastShow < 1500) return;
     lastShow = Date.now();
-    // Fenêtre native ouverte : on la ramène simplement devant.
+    // Native window already open: just bring it to the front.
     if (hostProc) {
       hostProc.stdin.write('show\n');
       return;
     }
-    // Navigateur de secours : fermer puis rouvrir est le seul moyen fiable de passer devant.
-    // Sans navigateur Chromium, la « fenêtre » est un onglet du navigateur par défaut, qu'on ne
-    // peut pas fermer à distance : on en ouvre simplement un nouveau.
+    // Fallback browser: close then reopen.
+    // Without a Chromium browser the "window" is a tab of the default browser, which cannot be
+    // closed remotely: simply open a new one.
     if (pcOpen() && windowIsApp) {
       closePcWindows();
       setTimeout(openWindow, 400);
@@ -458,7 +459,7 @@ function start() {
     setTimeout(() => process.exit(0), 400);
   }
 
-  // « Recharger » : relance complète du processus (nouvelle connexion au client, nouvelle fenêtre).
+  // "Reload": restarts the whole process (new connection to the client, new window).
   function restartApp() {
     log('[app] rechargement');
     closePcWindows();
@@ -474,13 +475,13 @@ function start() {
     }, 400);
   }
 
-  // --- Icône de la zone de notification (mode application) --------------------------------
-  // Relancée automatiquement (3 fois max) si PowerShell disparaît sans qu'on l'ait demandé :
-  // sans icône, fermer la fenêtre arrêterait LoLPick.
+  // --- Notification area icon (app mode) ---------------------------------------------------
+  // Restarted automatically (3 times at most) if PowerShell disappears unexpectedly:
+  // without the icon, closing the window would stop LoLPick.
   let trayRestarts = 0;
   const createTray = () =>
     startTray({
-        // Un vrai fichier .ico (extrait de l'exe) : sert aussi d'icône aux notifications.
+        // A real .ico file (extracted from the exe), also used by the notifications.
         iconPath: windowHost()?.icon || (IS_SEA ? process.execPath : path.join(ROOT, 'assets', 'icon.ico')),
         scriptDir: DATA_DIR,
         log,
@@ -507,7 +508,7 @@ function start() {
   store.on('change', updateTip);
   updateTip(store.snapshot());
 
-  // --- Routeur ----------------------------------------------------------------------------
+  // --- Router ------------------------------------------------------------------------------
   async function handle(req, res) {
     if (!isLanAddress(req.socket.remoteAddress)) return send(res, 403, { error: 'réservé au réseau local' });
     if (!hostAllowed(req)) return send(res, 421, 'Nom d’hôte non autorisé');
@@ -519,7 +520,7 @@ function start() {
     }
     const p = url.pathname;
 
-    // /api/ping reste lisible sans origine : la page s'en sert pour tester lolpick.local.
+    // /api/ping stays readable without that check: the page uses it to probe lolpick.local.
     if (p.startsWith('/api/') && p !== '/api/ping' && !originAllowed(req)) {
       log(`[http] requête refusée : origine ${req.headers.origin} sur ${p}`);
       return send(res, 403, { error: 'origine non autorisée' });
@@ -527,14 +528,14 @@ function start() {
 
     if (p === '/api/ping') return send(res, 200, { app: 'lolpick' });
 
-    // Mode application : sur le PC, seule la fenêtre de statut est disponible ; l'interface
-    // de pilotage est réservée au téléphone.
+    // App mode: on the PC itself only the status window is served; the controls are
+    // meant for the phone.
     if (APP_MODE && isLocal(req) && req.method === 'GET' && (p === '/' || p === '/index.html')) {
       res.writeHead(302, { Location: '/pc.html' });
       return res.end();
     }
 
-    // Fichiers de l'interface.
+    // Interface files.
     if (req.method === 'GET' && !p.startsWith('/api/') && !p.startsWith('/asset/')) {
       const rel = p === '/' ? 'index.html' : p.slice(1);
       if (!/^[\w\-.]+$/.test(rel)) return send(res, 404, 'introuvable');
@@ -548,7 +549,7 @@ function start() {
     if (p === '/api/static' && req.method === 'GET') return send(res, 200, { ...store.static, version: store.s.staticVersion });
 
     if (p === '/api/events' && req.method === 'GET') {
-      // Plafond (très au-dessus d'un usage normal) : un appareil du réseau ne peut pas épuiser la mémoire.
+      // Cap far above normal use: a device on the network cannot exhaust the memory.
       if (clients.size >= MAX_STREAMS) return send(res, 503, { error: 'trop de connexions' });
       res.writeHead(200, {
         'Content-Type': 'text/event-stream; charset=utf-8',
@@ -561,7 +562,7 @@ function start() {
         pcSeen = true;
         refreshFirewall();
       }
-      res.on('error', () => clients.delete(res)); // écriture vers un client tout juste parti
+      res.on('error', () => clients.delete(res)); // writing to a client that has just left
       clients.set(res, { pc, local: isLocal(req) });
       onClientsChanged();
       res.write(`retry: 1500\nevent: state\ndata: ${JSON.stringify(store.snapshot())}\n\n`);
@@ -579,12 +580,12 @@ function start() {
         doLaunch();
         return send(res, 200, { ok: true });
       }
-      // Chaque action est journalisée avec son résultat (diagnostic des soucis côté téléphone).
+      // Every action is logged with its result (to diagnose problems seen on the phone).
       const { type, ...params } = body || {};
       if (!lcu.connected) throw new HttpError(503, "League n'est pas lancé (ou pas encore connecté)");
       const t0 = Date.now();
       const who = isLocal(req) ? 'PC' : req.socket.remoteAddress?.replace('::ffff:', '');
-      // Contenu fourni par l'appelant : nettoyé et tronqué avant d'aller au journal.
+      // Caller-provided content: cleaned and truncated before it reaches the log.
       const what = `${String(type).replace(/\W/g, '').slice(0, 40)} ${JSON.stringify(params).slice(0, 200)} (${who})`;
       try {
         const data = await runAction(lcu, body);
@@ -597,7 +598,7 @@ function start() {
       }
     }
 
-    // Rapports du téléphone (erreurs, appuis ignorés), limités pour ne pas noyer le journal.
+    // Reports from the phone (errors, ignored taps), rate limited to keep the log readable.
     if (p === '/api/clientlog' && req.method === 'POST') {
       const body = await readBody(req, 4096);
       const now = Date.now();
@@ -630,7 +631,7 @@ function start() {
       return;
     }
 
-    // Autorise LoLPick dans le pare-feu Windows (demande UAC sur le PC).
+    // Allows LoLPick in Windows Firewall (UAC prompt on the PC).
     if (p === '/api/firewall/fix' && req.method === 'POST') {
       if (!isLocal(req)) return send(res, 403, { error: 'réservé au PC' });
       try {
@@ -643,7 +644,7 @@ function start() {
       return send(res, 200, { ok: true, firewall: store.app.firewall });
     }
 
-    // Une 2e instance de l'exe demande à celle-ci de montrer sa fenêtre.
+    // A 2nd instance of the exe asks this one to show its window.
     if (p === '/api/show' && req.method === 'POST') {
       if (!isLocal(req)) return send(res, 403, { error: 'réservé au PC' });
       showWindow();
@@ -667,7 +668,7 @@ function start() {
 
   let tries = 0;
   server.on('error', (e) => {
-    // Port occupé par un autre programme : en mode application on essaie les suivants.
+    // Port taken by another program: in app mode, try the next ones.
     if (e.code === 'EADDRINUSE' && APP_MODE && tries < 10) {
       tries++;
       port++;

@@ -1,8 +1,8 @@
-// Icône LoLPick dans la zone de notification de la barre des tâches.
-// Pas de module natif : un petit script PowerShell (WinForms NotifyIcon, présent sur tout Windows 10/11)
-// affiche l'icône et son menu. Il écrit les clics sur stdout ("open", "reload", "quit") et lit
-// sur stdin les commandes de Node ("tip\t<texte>", "balloon\t<titre>\t<texte>", "exit").
-// Si Node disparaît, stdin se ferme et l'icône s'en va avec lui.
+// LoLPick icon in the taskbar notification area.
+// No native module: a small PowerShell script (WinForms NotifyIcon, available on every Windows
+// 10/11) shows the icon and its menu. It writes clicks to stdout ("open", "reload", "quit") and
+// reads Node's commands from stdin ("tip\t<text>", "balloon\t<title>\t<text>", "exit").
+// If Node disappears, stdin closes and the icon goes away with it.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,8 +16,8 @@ $ProgressPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
-# Menu aux couleurs de LoLPick : fond sombre, survol arrondi doré, icônes Segoe MDL2,
-# coins arrondis (Windows 11), texte net sur écrans mis à l'échelle (DPI).
+# Menu in LoLPick's colours: dark background, rounded gold hover, Segoe MDL2 icons,
+# rounded corners (Windows 11), sharp text on scaled (DPI) screens.
 Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
 using System;
 using System.Drawing;
@@ -30,8 +30,8 @@ public static class LpNative {
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr value);
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
     [DllImport("shell32.dll")] static extern int SetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] string id);
-    // Identité d'application Windows : les notifications sont attribuées à « LoLPick »
-    // (nom et icône déclarés dans HKCU\Software\Classes\AppUserModelId\LoLPick) et non à PowerShell.
+    // Windows application identity: notifications are attributed to "LoLPick" (name and icon declared
+    // in HKCU\Software\Classes\AppUserModelId\LoLPick) rather than to PowerShell.
     public static void AppId(string id) {
         try { SetCurrentProcessExplicitAppUserModelID(id); } catch { }
     }
@@ -39,7 +39,7 @@ public static class LpNative {
         try { if (!SetProcessDpiAwarenessContext(new IntPtr(-4))) SetProcessDPIAware(); }
         catch { try { SetProcessDPIAware(); } catch { } }
     }
-    // Coins arrondis + bordure dorée discrète (Windows 11 ; ignoré ailleurs).
+    // Rounded corners + subtle gold border (Windows 11; ignored elsewhere).
     public static void Style(IntPtr hwnd) {
         try {
             int round = 2; DwmSetWindowAttribute(hwnd, 33, ref round, 4);
@@ -66,7 +66,7 @@ public class LpColors : ProfessionalColorTable {
     public override Color SeparatorLight { get { return Line; } }
 }
 
-// Tag d'un élément : "glyphe|genre" (genre : header, danger, ou vide).
+// Item tag: "glyph|kind" (kind: header, danger, or empty).
 public class LpRenderer : ToolStripProfessionalRenderer {
     static readonly Color Text = Color.FromArgb(235, 231, 220);
     static readonly Color Gold = Color.FromArgb(240, 217, 160);
@@ -94,7 +94,7 @@ public class LpRenderer : ToolStripProfessionalRenderer {
         if (!e.Item.Selected || !e.Item.Enabled) return;
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        // Mêmes marges à gauche et à droite, calculées sur la largeur réelle du menu.
+        // Same margin left and right, computed from the real width of the menu.
         int left = 6 - e.Item.Bounds.X, right = e.ToolStrip.Width - 6 - e.Item.Bounds.X;
         var r = new Rectangle(left, 1, right - left, e.Item.Height - 2);
         var fill = Part(e.Item, 1) == "danger" ? Color.FromArgb(70, 30, 40) : LpColors.Hover;
@@ -137,8 +137,8 @@ public class LpRenderer : ToolStripProfessionalRenderer {
 '@
 [LpNative]::Dpi()
 
-# Nom et icône des notifications : déclarés pour l'identifiant « LoLPick » (clé utilisateur,
-# réécrite à chaque lancement pour suivre l'emplacement de l'icône), puis attribués à ce processus.
+# Notification name and icon: declared for the "LoLPick" identifier (per-user key, rewritten on
+# every start to follow the icon's location), then assigned to this process.
 try {
   $aumid = 'HKCU:\Software\Classes\AppUserModelId\LoLPick'
   if (-not (Test-Path $aumid)) { New-Item -Path $aumid -Force | Out-Null }
@@ -148,8 +148,8 @@ try {
 } catch { }
 [LpNative]::AppId('LoLPick')
 
-# Notification Windows moderne au nom de « LoLPick » (identité déclarée ci-dessus) ; à défaut,
-# bulle classique de l'icône.
+# Modern Windows notification in LoLPick's name (identity declared above); otherwise the
+# classic balloon of the icon.
 function Show-Notification($title, $text) {
   try {
     [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
@@ -185,10 +185,10 @@ $font = New-Object System.Drawing.Font('Segoe UI', 9.75)
 $menu.Font = $font
 $menu.add_Opened({ [LpNative]::Style($menu.Handle) })
 
-# Largeur du menu : texte le plus long + place de l'icône dessinée par LpRenderer (44 px à gauche)
-# + marge à droite. Tous les éléments et le menu prennent cette largeur (la zone de survol couvre
-# tout le menu). Recalculée à chaque changement de l'en-tête, avant l'ouverture : le menu mesure
-# sa taille avant l'événement Opening.
+# Menu width: longest text + room for the icon drawn by LpRenderer (44 px on the left) + right
+# margin. All items and the menu take that width, so the hover area covers the whole menu.
+# Recomputed whenever the header changes, before opening: the menu measures itself before the
+# Opening event fires.
 function Update-MenuSize {
   $w = 0
   foreach ($it in $menu.Items) {
@@ -205,7 +205,7 @@ function Update-MenuSize {
     else { $it.AutoSize = $false; $it.Width = $w }
     $total += $it.Height + $it.Margin.Vertical
   }
-  # Le menu calcule sinon sa largeur à sa façon (sans la place des icônes) : taille imposée.
+  # Otherwise the menu computes its width its own way (no room for icons): force the size.
   $menu.AutoSize = $false
   $menu.Size = New-Object System.Drawing.Size(($w + 2), $total)
 }
@@ -219,7 +219,7 @@ function Add-Item($text, $glyph, $kind, $action) {
 }
 function Add-Separator { $s = New-Object System.Windows.Forms.ToolStripSeparator; $s.Margin = New-Object System.Windows.Forms.Padding(0, 3, 0, 3); [void]$menu.Items.Add($s) }
 
-# En-tête : nom + état de League (mis à jour par LoLPick), non cliquable.
+# Header: name + League state (updated by LoLPick), not clickable.
 $header = Add-Item 'LoLPick' ([string][char]0xE7FC) 'header' $null
 $header.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 9.75)
 $header.Enabled = $false
@@ -234,8 +234,8 @@ $ni.add_MouseClick({ param($s, $e) if ($e.Button -eq [System.Windows.Forms.Mouse
 $ni.Visible = $true
 Send 'ready'
 
-# Lecture de stdin vraiment asynchrone : [Console]::In.ReadLineAsync() est synchrone sous
-# PowerShell 5.1 (.NET Framework) et bloquerait le fil de l'interface (menu clic droit figé).
+# Truly asynchronous stdin read: [Console]::In.ReadLineAsync() is synchronous under PowerShell 5.1
+# (.NET Framework) and would block the UI thread (frozen right-click menu).
 $reader = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), [Text.Encoding]::UTF8)
 $script:task = $reader.ReadLineAsync()
 $timer = New-Object System.Windows.Forms.Timer
@@ -267,9 +267,9 @@ $ni.Visible = $false
 $ni.Dispose()
 `;
 
-// Le script est écrit dans le dossier de données puis lancé avec -File (UTF-8 avec BOM pour
-// PowerShell 5.1) : plus lisible et moins suspect pour les antivirus qu'un -EncodedCommand.
-// onExit : appelé si l'icône disparaît sans qu'on l'ait demandé (PowerShell planté, tué…).
+// The script is written to the data folder and run with -File (UTF-8 with BOM for PowerShell 5.1):
+// easier to read and less suspicious to antivirus software than -EncodedCommand.
+// onExit: called if the icon disappears unexpectedly (PowerShell crashed, killed…).
 export function startTray({ iconPath, scriptDir, onCommand, onExit = () => {}, log = () => {} }) {
   const scriptPath = path.join(scriptDir, 'tray.ps1');
   fs.writeFileSync(scriptPath, '﻿' + SCRIPT.trim() + '\r\n', 'utf8');
@@ -316,7 +316,7 @@ export function startTray({ iconPath, scriptDir, onCommand, onExit = () => {}, l
     try {
       child.stdin.end();
     } catch {
-      /* déjà fermé */
+      /* already closed */
     }
     setTimeout(() => tray.alive && child.kill(), 1500).unref();
   };

@@ -1,7 +1,7 @@
-// Pare-feu Windows : LoLPick doit accepter les connexions entrantes du téléphone.
-// Au 1er lancement Windows demande l'autorisation ; un « Annuler », ou une autorisation limitée aux
-// réseaux privés alors que le Wi-Fi est classé « Public », bloque le téléphone sans message.
-// check() lit les règles (sans droits admin) ; fix() les corrige après une demande UAC.
+// Windows Firewall: LoLPick must accept the phone's incoming connections.
+// On first launch Windows asks for permission; "Cancel", or a permission limited to private
+// networks while the Wi-Fi is classed "Public", silently blocks the phone.
+// checkFirewall() reads the rules (no admin rights); fixFirewall() repairs them after a UAC prompt.
 import { execFile } from 'node:child_process';
 import { POWERSHELL } from './winpaths.js';
 
@@ -24,12 +24,12 @@ foreach ($c in $active) {
 [pscustomobject]@{ categories = $cats; active = $active; blocked = $blocked; allowed = $allowed } | ConvertTo-Json -Compress
 `;
 
-// Chaîne PowerShell entre apostrophes (les apostrophes typographiques en sont aussi pour PowerShell).
+// PowerShell single-quoted string (typographic quotes count as quotes too in PowerShell).
 const psQuote = (s) => `'${s.replace(/['\u2018\u2019\u201A\u201B]/g, '$&$&')}'`;
 
-// Exécuté en administrateur : retire les règles de blocage de l'exe et l'autorise sur tous les profils,
-// mais seulement pour les appareils du sous-réseau. Passé en ligne de commande et non dans un fichier :
-// un autre programme pourrait modifier le fichier pendant la demande UAC et s'exécuter en administrateur.
+// Runs as administrator: removes the blocking rules for the exe and allows it on every profile,
+// but only for devices of the local subnet. Passed on the command line rather than in a file:
+// another program could modify that file during the UAC prompt and run as administrator.
 export const fixScript = (exe) =>
   [
     "$ErrorActionPreference = 'Stop'",
@@ -38,7 +38,7 @@ export const fixScript = (exe) =>
     "New-NetFirewallRule -DisplayName 'LoLPick' -Description 'Télécommande LoLPick (téléphone sur le réseau local)' -Direction Inbound -Program $exe -Action Allow -Profile Any -RemoteAddress LocalSubnet | Out-Null",
   ].join('; ');
 
-// Lance l'administrateur via UAC et attend la fin ; échoue si l'utilisateur refuse.
+// Starts the elevated process through UAC and waits; fails if the user declines.
 const ELEVATE = String.raw`
 $ErrorActionPreference = 'Stop'
 $a = '-NoProfile -NonInteractive -WindowStyle Hidden -Command "' + $env:LOLPICK_FIX + '"'
@@ -46,7 +46,7 @@ $p = Start-Process -FilePath $env:LOLPICK_PS -Verb RunAs -WindowStyle Hidden -Wa
 exit $p.ExitCode
 `;
 
-// PowerShell renvoie ses erreurs en CLIXML quand sa sortie est redirigée : on garde le texte.
+// PowerShell reports errors as CLIXML when its output is redirected: keep the text.
 function cleanStderr(s) {
   if (!s.includes('#< CLIXML')) return s;
   const parts = [...s.matchAll(/<S S="Error">([\s\S]*?)<\/S>/g)].map((m) => m[1]);
@@ -69,7 +69,7 @@ function runPs(script, env, timeout) {
   });
 }
 
-// 'ok' | 'off' (pare-feu désactivé) | 'blocked' | 'missing' (aucune autorisation) | 'unknown'
+// 'ok' | 'off' (firewall disabled) | 'blocked' | 'missing' (no permission) | 'unknown'
 export async function checkFirewall(exe) {
   const { err, stdout } = await runPs(CHECK, { LOLPICK_EXE: exe }, 30000);
   try {

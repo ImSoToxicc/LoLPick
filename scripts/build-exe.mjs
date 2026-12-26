@@ -1,7 +1,7 @@
-// Construit dist/LoLPick.exe : un seul exécutable portable (Node embarqué, interface incluse, sans console).
-// Usage : npm run build
-// Étapes : bundle esbuild (CommonJS) -> blob Single Executable Application -> copie de node.exe
-//          -> icône (rcedit) -> injection du blob (postject) -> sous-système Windows GUI (pas de console).
+// Builds dist/LoLPick.exe: a single portable executable (embedded Node, interface included, no console).
+// Usage: npm run build
+// Steps: esbuild bundle (CommonJS) -> Single Executable Application blob -> copy of node.exe
+//        -> icon (rcedit) -> blob injection (postject) -> Windows GUI subsystem (no console).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,7 +22,7 @@ fs.rmSync(BUILD, { recursive: true, force: true });
 fs.mkdirSync(BUILD, { recursive: true });
 fs.mkdirSync(DIST, { recursive: true });
 
-step('Bundle du serveur');
+step('Server bundle');
 await build({
   entryPoints: [path.join(ROOT, 'server/index.js')],
   outfile: path.join(BUILD, 'lolpick.cjs'),
@@ -32,16 +32,16 @@ await build({
   target: 'node22',
   minify: true,
   legalComments: 'none',
-  external: ['bufferutil', 'utf-8-validate'], // dépendances optionnelles de ws
+  external: ['bufferutil', 'utf-8-validate'], // optional dependencies of ws
   define: { 'import.meta.url': '__importMetaUrl' },
   banner: { js: 'const __importMetaUrl = require("node:url").pathToFileURL(__filename).href;' },
   logLevel: 'warning',
 });
 
-step('Fenêtre sans cadre (native/window, Rust)');
+step('Frameless window (native/window, Rust)');
 const HOST = path.join(ROOT, 'native', 'window', 'target', 'release', 'lolpick-window.exe');
-// Les messages d'erreur de Rust contiennent le chemin des sources : sans ces remplacements, l'exe
-// publié porterait le nom du compte Windows de la personne qui l'a compilé.
+// Rust panic messages contain source paths: without these remappings the published exe would
+// carry the Windows account name of whoever built it.
 const cargoHome = process.env.CARGO_HOME || path.join(os.homedir(), '.cargo');
 const rustflags = [`--remap-path-prefix=${cargoHome}=cargo`, `--remap-path-prefix=${ROOT}=lolpick`].join('\x1f');
 try {
@@ -51,12 +51,12 @@ try {
     env: { ...process.env, CARGO_ENCODED_RUSTFLAGS: rustflags },
   });
 } catch (e) {
-  if (process.env.CI) throw e; // une release ne doit jamais sortir sans sa fenêtre
-  console.warn(`  cargo indisponible ou échec (${e.message.split('\n')[0]})`);
+  if (process.env.CI) throw e; // a release must never ship without its window
+  console.warn(`  cargo missing or failed (${e.message.split('\n')[0]})`);
 }
-if (!fs.existsSync(HOST)) console.warn('  hôte absent : l\'exe utilisera le navigateur en mode application pour sa fenêtre.');
+if (!fs.existsSync(HOST)) console.warn('  window host missing: the exe will open its window in a browser.');
 
-step("Blob SEA (interface embarquée)");
+step('SEA blob (embedded interface)');
 const assets = {};
 for (const f of fs.readdirSync(path.join(ROOT, 'public'))) {
   if (fs.statSync(path.join(ROOT, 'public', f)).isFile()) assets[`public/${f}`] = path.join(ROOT, 'public', f);
@@ -65,7 +65,7 @@ if (fs.existsSync(HOST)) {
   assets['bin/lolpick-window.exe'] = HOST;
   assets['bin/icon.ico'] = path.join(ROOT, 'assets', 'icon.ico');
 }
-// Chemins relatifs : Node inscrit celui de « main » dans l'exe.
+// Relative paths: Node writes the "main" one into the exe.
 const seaConfig = {
   main: 'lolpick.cjs',
   output: 'sea-prep.blob',
@@ -76,8 +76,8 @@ const seaConfig = {
 fs.writeFileSync(path.join(BUILD, 'sea-config.json'), JSON.stringify(seaConfig, null, 2));
 execFileSync(process.execPath, ['--experimental-sea-config', 'sea-config.json'], { cwd: BUILD, stdio: 'inherit' });
 
-step('Copie de node.exe');
-// Un LoLPick.exe qui vient d'être quitté peut rester verrouillé une ou deux secondes.
+step('Copy of node.exe');
+// A LoLPick.exe that has just been quit may stay locked for a second or two.
 for (let attempt = 1; ; attempt++) {
   try {
     fs.copyFileSync(process.execPath, EXE);
@@ -88,14 +88,14 @@ for (let attempt = 1; ; attempt++) {
       continue;
     }
     if (e.code === 'EBUSY' || e.code === 'EPERM') {
-      console.error(`\n${EXE} est en cours d'utilisation : quitte LoLPick (clic droit sur son icône → Quitter) puis relance la compilation.`);
+      console.error(`\n${EXE} is in use: quit LoLPick (right-click its icon → Quit) then build again.`);
       process.exit(1);
     }
     throw e;
   }
 }
 
-step('Icône et métadonnées');
+step('Icon and metadata');
 const ico = path.join(ROOT, 'assets', 'icon.ico');
 await rcedit(EXE, {
   ...(fs.existsSync(ico) ? { icon: ico } : {}),
@@ -111,21 +111,21 @@ await rcedit(EXE, {
   'product-version': pkg.version,
 });
 
-step('Injection du blob');
+step('Blob injection');
 await inject(EXE, 'NODE_SEA_BLOB', fs.readFileSync(path.join(BUILD, seaConfig.output)), {
   sentinelFuse: 'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2',
 });
 
-step('Sous-système GUI (pas de fenêtre console)');
+step('GUI subsystem (no console window)');
 const buf = fs.readFileSync(EXE);
 const pe = buf.readUInt32LE(0x3c);
-if (buf.toString('latin1', pe, pe + 4) !== 'PE\0\0') throw new Error('en-tête PE introuvable');
-const subsystemOffset = pe + 24 + 68; // en-tête optionnel + 68 (identique PE32 / PE32+)
-if (buf.readUInt16LE(subsystemOffset) !== 3) throw new Error(`sous-système inattendu : ${buf.readUInt16LE(subsystemOffset)}`);
+if (buf.toString('latin1', pe, pe + 4) !== 'PE\0\0') throw new Error('PE header not found');
+const subsystemOffset = pe + 24 + 68; // optional header + 68 (same for PE32 / PE32+)
+if (buf.readUInt16LE(subsystemOffset) !== 3) throw new Error(`unexpected subsystem: ${buf.readUInt16LE(subsystemOffset)}`);
 buf.writeUInt16LE(2, subsystemOffset); // 2 = IMAGE_SUBSYSTEM_WINDOWS_GUI
 fs.writeFileSync(EXE, buf);
 
-fs.rmSync(BUILD, { recursive: true, force: true }); // fichiers intermédiaires
-if (fs.readFileSync(EXE).includes(os.homedir())) throw new Error(`l'exe contient le chemin ${os.homedir()}`);
+fs.rmSync(BUILD, { recursive: true, force: true }); // intermediate files
+if (fs.readFileSync(EXE).includes(os.homedir())) throw new Error(`the exe contains the path ${os.homedir()}`);
 const mb = (fs.statSync(EXE).size / 1024 / 1024).toFixed(1);
-console.log(`\n✓ ${path.relative(ROOT, EXE)} (${mb} Mo)`);
+console.log(`\n✓ ${path.relative(ROOT, EXE)} (${mb} MB)`);

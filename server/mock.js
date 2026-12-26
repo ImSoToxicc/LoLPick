@@ -1,5 +1,5 @@
-// Client League simulé (node server/index.js --mock) : permet d'essayer l'interface sans lancer le jeu.
-// Reproduit les formes de réponse du LCU pour les endpoints utilisés par LoLPick.
+// Simulated League client (node server/index.js --mock): try the interface without the game.
+// Reproduces the shape of the LCU responses for the endpoints LoLPick uses.
 import { EventEmitter } from 'node:events';
 
 const CHAMPS = [
@@ -17,8 +17,8 @@ const CHAMPS = [
   [142, 'Zoe'], [350, 'Yuumi'], [11, 'Master Yi'],
   [25, 'Morgana'], [887, 'Gwen'], [910, 'Hwei'],
 ];
-// Postes recommandés par le client (/lol-perks/v1/recommended-champion-positions), relevés sur
-// un vrai client : T haut, J jungle, M milieu, B bas, S support.
+// Positions recommended by the client (/lol-perks/v1/recommended-champion-positions), taken from
+// a real client: T top, J jungle, M middle, B bottom, S support.
 const RECOMMENDED = {
   266: 'JT', 103: 'M', 84: 'MT', 12: 'S', 32: 'JS', 1: 'MS', 22: 'BS', 53: 'S', 51: 'B', 122: 'JT', 119: 'B', 245: 'JM',
   81: 'B', 86: 'T', 104: 'J', 39: 'MT', 202: 'B', 222: 'B', 145: 'B', 55: 'M', 64: 'J', 89: 'S', 99: 'MS', 54: 'JMTS',
@@ -67,7 +67,7 @@ export class MockLcu extends EventEmitter {
     this.timers = [];
   }
 
-  // Le client simulé démarre « fermé » : le bouton « Lancer League » le connecte.
+  // The simulated client starts "closed": the "Launch League" button connects it.
   start() {
     setInterval(() => this._tick(), 1000);
   }
@@ -102,7 +102,7 @@ export class MockLcu extends EventEmitter {
     this.timers = [];
   }
 
-  // --- Boucle d'horloge : file, ready check, champ select ---------------------------
+  // --- Clock: queue, ready check, champion select -----------------------------------
   _tick() {
     if (this.phase === 'Matchmaking' && this.search) {
       this.search.timeInQueue += 1;
@@ -126,7 +126,7 @@ export class MockLcu extends EventEmitter {
     }
   }
 
-  // --- Champ select simulé -------------------------------------------------------------
+  // --- Simulated champion select -----------------------------------------------------
   _startChampSelect() {
     let id = 1;
     const act = (cell, type) => ({ id: id++, actorCellId: cell, championId: 0, completed: false, isAllyAction: cell < 5, isInProgress: false, type, pickTurn: 0 });
@@ -166,9 +166,9 @@ export class MockLcu extends EventEmitter {
     };
     this.groupIndex = -1;
     this.phaseEnd = Date.now() + 8000;
-    // Comme le vrai client en classée : les bans sont déjà « en cours » pendant la déclaration.
+    // Like the real client in ranked: bans are already "in progress" during the planning phase.
     for (const a of this.session.actions[0]) a.isInProgress = true;
-    // Intentions des alliés pendant la déclaration.
+    // Allies' intents during the planning phase.
     for (const c of this.session.myTeam) if (c.cellId !== LOCAL_CELL && Math.random() < 0.7) c.championPickIntent = rand(CHAMPS)[0];
     this._setPhase('ChampSelect');
     this._pushSession();
@@ -210,7 +210,7 @@ export class MockLcu extends EventEmitter {
     for (const a of group) {
       a.isInProgress = true;
       if (a.actorCellId === LOCAL_CELL) continue;
-      // Les bots survolent puis valident.
+      // Bots hover, then lock in.
       const hoverAt = 800 + Math.random() * 2500;
       this._later(hoverAt, () => {
         if (a.completed) return;
@@ -258,7 +258,7 @@ export class MockLcu extends EventEmitter {
     }
   }
 
-  // --- REST simulé ------------------------------------------------------------------------
+  // --- Simulated REST ------------------------------------------------------------------
   async request(method, p, body, { raw = false } = {}) {
     await new Promise((r) => setTimeout(r, 15));
     const ok = (data = null) => ({ status: data == null ? 204 : 200, data });
@@ -408,7 +408,7 @@ export class MockLcu extends EventEmitter {
         this._pushSession();
         return ok();
       }
-      // Comme le vrai client (constaté en partie, ban et pick) : 204 sans rien verrouiller.
+      // Like the real client (observed in games, ban and pick): 204 without locking anything.
       if (method === 'POST' && m[2]) return ok();
     }
     return notFound();

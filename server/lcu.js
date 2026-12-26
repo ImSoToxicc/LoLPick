@@ -1,4 +1,5 @@
-// Connexion au client League (LCU) : découverte des identifiants, requêtes REST, WebSocket d'événements.
+// Connection to the League client (LCU): finds the credentials, REST requests, event WebSocket.
+// The client listens on 127.0.0.1 only, with a random port and password written for each session.
 import { EventEmitter } from 'node:events';
 import https from 'node:https';
 import fs from 'node:fs';
@@ -7,7 +8,7 @@ import { execFile } from 'node:child_process';
 import WebSocket from 'ws';
 import { POWERSHELL, leagueInstallDirs } from './winpaths.js';
 
-// Événements WebSocket écoutés (le chemin REST avec "/" remplacés par "_").
+// WebSocket events we subscribe to (the REST path with "/" replaced by "_").
 const SUBSCRIPTIONS = [
   '/lol-gameflow/v1/gameflow-phase',
   '/lol-gameflow/v1/session',
@@ -60,15 +61,15 @@ export class LcuClient extends EventEmitter {
     }
   }
 
-  // --- Découverte : lockfile (rapide) puis ligne de commande de LeagueClientUx.exe (PowerShell).
+  // --- Discovery: lockfile (fast), then the command line of LeagueClientUx.exe (PowerShell).
   async _discover() {
     const dirs = [this.installDir, ...leagueInstallDirs()].filter(Boolean);
     for (const dir of dirs) {
       const creds = this._readLockfile(dir);
       if (creds) return creds;
     }
-    // PowerShell coûte ~0,5 s de CPU : quand le dossier de League est connu, son lockfile suffit
-    // et la recherche par processus n'est qu'un filet (1 fois par minute) ; sinon toutes les 10 s.
+    // PowerShell costs ~0.5 s of CPU: when the League folder is known its lockfile is enough and
+    // the process lookup is only a safety net (once a minute); otherwise every 10 s.
     const knownInstall = dirs.some((d) => fs.existsSync(path.join(d, 'LeagueClient.exe')));
     if (Date.now() - this.lastPsLookup < (knownInstall ? 60000 : 10000)) return null;
     this.lastPsLookup = Date.now();
@@ -120,8 +121,8 @@ export class LcuClient extends EventEmitter {
       const ws = new WebSocket(`wss://127.0.0.1:${creds.port}/`, 'wamp', {
         headers: { Authorization: this._authHeader(creds) },
         rejectUnauthorized: false,
-        // Client qui démarre ou figé : le port accepte la connexion sans jamais répondre. Sans délai,
-        // cette promesse ne se terminait pas et LoLPick ne se reconnectait plus jusqu'au redémarrage.
+        // Client starting up or frozen: the port accepts the connection and never answers. Without a
+        // timeout this promise never settled and LoLPick did not reconnect until it was restarted.
         handshakeTimeout: 8000,
       });
       let opened = false;
@@ -142,7 +143,7 @@ export class LcuClient extends EventEmitter {
           const msg = JSON.parse(text);
           if (msg[0] === 8 && msg[2]) this.emit('event', msg[2]);
         } catch {
-          /* message non JSON : ignoré */
+          /* not JSON: ignored */
         }
       });
       ws.on('error', (e) => {
@@ -165,7 +166,8 @@ export class LcuClient extends EventEmitter {
     });
   }
 
-  // Requête REST. Renvoie { status, data } ; data = JSON parsé, Buffer (raw) ou null.
+  // REST request. Resolves to { status, data }; data = parsed JSON, a Buffer (raw) or null.
+  // The client uses a self-signed certificate; we only ever talk to 127.0.0.1.
   request(method, urlPath, body, { raw = false, timeout = 6000 } = {}) {
     if (!this.connected || !this.creds) return Promise.reject(new Error('Client League non connecté'));
     const creds = this.creds;
@@ -182,14 +184,14 @@ export class LcuClient extends EventEmitter {
           headers: {
             Authorization: this._authHeader(creds),
             Accept: raw ? '*/*' : 'application/json',
-            // Content-Length explicite, même sans corps.
+            // Explicit Content-Length, even without a body.
             ...(payload ? { 'Content-Type': 'application/json', 'Content-Length': payload.length } : { 'Content-Length': 0 }),
           },
         },
         (res) => {
           const chunks = [];
-          // Réponse coupée en route (client qui plante ou se ferme) : sans ça, la requête restait
-          // en attente pour toujours.
+          // Response cut halfway (client crashing or closing): without this the request would stay
+          // pending forever.
           res.on('error', reject);
           res.on('close', () => res.complete || reject(new Error(`réponse interrompue ${method} ${urlPath}`)));
           res.on('data', (c) => chunks.push(c));

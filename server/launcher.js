@@ -1,4 +1,4 @@
-// Lancement de League of Legends via le Riot Client, et ouverture de la fenêtre PC.
+// Launches League of Legends through the Riot Client, and opens the PC window.
 import fs from 'node:fs';
 import path from 'node:path';
 import https from 'node:https';
@@ -8,8 +8,8 @@ import { REG, EXPLORER, TASKLIST, findRiotClient } from './winpaths.js';
 
 export { findRiotClient };
 
-// Lance un programme indépendant. Sans gestionnaire « error », un exécutable introuvable ou
-// bloqué (antivirus) ferait planter LoLPick.
+// Starts an independent program. Without an "error" handler, a missing or blocked (antivirus)
+// executable would crash LoLPick.
 function detachedSpawn(exe, args, opts = {}) {
   const child = spawn(exe, args, { detached: true, stdio: 'ignore', ...opts });
   child.on('error', (e) => console.error(`lancement impossible (${path.basename(exe)}) : ${e.message}`));
@@ -17,10 +17,10 @@ function detachedSpawn(exe, args, opts = {}) {
   return child;
 }
 
-// Lance League. Les arguments --launch-product suffisent quand le Riot Client démarre de zéro,
-// mais s'il tournait déjà en arrière-plan (cas courant après avoir fermé League), il ne fait
-// qu'ouvrir sa fenêtre et attend un clic sur « Jouer ». On surveille donc son API locale et,
-// si League n'a pas démarré, on lui demande le lancement (équivalent du bouton « Jouer »).
+// Launches League. The --launch-product arguments are enough when the Riot Client starts from
+// scratch, but if it was already running in the background (common after closing League) it only
+// opens its window and waits for a click on "Play". So we watch its local API and, if League
+// has not started, request the launch ourselves (same as the "Play" button).
 export function launchLeague({ log = console.log } = {}) {
   const exe = findRiotClient();
   if (!exe) throw new Error('Riot Client introuvable sur ce PC');
@@ -35,10 +35,10 @@ const RC_LOCKFILE = path.join(
   'Config',
   'lockfile',
 );
-const rcAgent = new https.Agent({ rejectUnauthorized: false }); // certificat auto-signé du Riot Client
+const rcAgent = new https.Agent({ rejectUnauthorized: false }); // the Riot Client uses a self-signed certificate
 
-// Requête à l'API locale du Riot Client (identifiants lus dans son lockfile à chaque appel :
-// le port change quand il passe du mode arrière-plan au mode complet).
+// Request to the Riot Client's local API. Credentials are read from its lockfile every time:
+// the port changes when it goes from background mode to full mode.
 function rcRequest(method, urlPath, timeout = 3000) {
   let port, pass;
   try {
@@ -71,7 +71,7 @@ function rcRequest(method, urlPath, timeout = 3000) {
           try {
             data = JSON.parse(d);
           } catch {
-            /* texte brut */
+            /* plain text */
           }
           resolve({ status: res.statusCode, data });
         });
@@ -96,20 +96,20 @@ async function ensureLeagueStarts(log) {
   if (ensuring) return;
   ensuring = true;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  // Délais larges : démarrage à froid du Riot Client sur un PC lent (disque dur), connexion
-  // automatique, éventuelle mise à jour de League avant le lancement.
+  // Generous delays: cold start of the Riot Client on a slow PC (hard drive), automatic sign-in,
+  // possible League update before the launch.
   const DEADLINE_MS = 180000;
-  const GRACE_MS = 4000; // laissé au Riot Client pour lancer League lui-même une fois prêt
-  const RETRY_MS = 20000; // second essai si le premier n'a rien lancé
+  const GRACE_MS = 4000; // given to the Riot Client to launch League by itself once ready
+  const RETRY_MS = 20000; // second attempt if the first one launched nothing
   try {
     let readySince = 0;
     let attempts = 0;
     let lastAttempt = 0;
-    let seen = 'injoignable'; // dernier état vu, pour expliquer un échec
+    let seen = 'injoignable'; // last state seen, to explain a failure
     for (const deadline = Date.now() + DEADLINE_MS; Date.now() < deadline; await sleep(1500)) {
-      if (await leagueProcessRunning()) return; // League démarre (de lui-même ou après notre demande)
-      // En arrière-plan, le Riot Client n'expose qu'une API minimale (404 partout) ; une fois
-      // démarré et le joueur connecté, /rso-auth/v1/authorization répond 200.
+      if (await leagueProcessRunning()) return; // League is starting (on its own or after our request)
+      // In the background the Riot Client only exposes a minimal API (404 everywhere); once started
+      // with the player signed in, /rso-auth/v1/authorization answers 200.
       const auth = await rcRequest('GET', '/rso-auth/v1/authorization');
       if (auth.status !== 200) {
         if (auth.status > 0) seen = 'non connecté (écran de connexion ?)';
@@ -122,7 +122,7 @@ async function ensureLeagueStarts(log) {
       if (attempts >= 2 || (attempts && Date.now() - lastAttempt < RETRY_MS)) continue;
       attempts++;
       lastAttempt = Date.now();
-      // Équivalent du bouton « Jouer ». Répond une fois le jeu démarré : délai long.
+      // Same as the "Play" button. Answers once the game has started: long timeout.
       const r = await rcRequest('POST', '/product-launcher/v1/products/league_of_legends/patchlines/live', 60000);
       const ok = (r.status >= 200 && r.status < 300) || (await leagueProcessRunning());
       log(`[app] lancement demandé au Riot Client (essai ${attempts}) : ${ok ? 'ok' : `${r.status} ${JSON.stringify(r.data)}`}`);
@@ -134,7 +134,7 @@ async function ensureLeagueStarts(log) {
   }
 }
 
-// Chemin déclaré dans le registre (App Paths) pour un exécutable, utilisateur puis machine.
+// Path registered in the registry (App Paths) for an executable, user first, then machine.
 function appPath(exe) {
   for (const hive of ['HKCU', 'HKLM']) {
     try {
@@ -146,14 +146,14 @@ function appPath(exe) {
       const m = out.match(/REG_(?:EXPAND_)?SZ\s+(.+)/);
       if (m) return m[1].trim().replace(/^"|"$/g, '').replace(/%([^%]+)%/g, (_, v) => process.env[v] || '');
     } catch {
-      /* clé absente */
+      /* no such key */
     }
   }
   return null;
 }
 
-// Navigateur Chromium capable du mode « application » (fenêtre sans barre d'adresse) :
-// Edge (présent sur Windows 10/11, sauf désinstallation), sinon Chrome, Brave ou Vivaldi.
+// Chromium browser able to run in "app" mode (window without address bar):
+// Edge (on Windows 10/11 unless uninstalled), else Chrome, Brave or Vivaldi.
 let browserCache;
 function findAppBrowser() {
   if (browserCache !== undefined) return browserCache;
@@ -177,16 +177,16 @@ function findAppBrowser() {
   return browserCache;
 }
 
-// Fenêtre sans cadre (native/window : WebView2 via tao + wry). Renvoie le processus ;
-// LoLPick lui écrit "show" / "close" sur stdin. Échoue vite (code ≠ 0) si WebView2 manque.
+// Frameless window (native/window: WebView2 through tao + wry). Returns the process; LoLPick
+// writes "show" / "close" to its stdin. Fails fast (code ≠ 0) if WebView2 is missing.
 export function openHostWindow(hostExe, url, { dataDir, icon }) {
   const args = ['--url', url, '--data-dir', dataDir];
   if (icon) args.push('--icon', icon);
   return spawn(hostExe, args, { stdio: ['pipe', 'ignore', 'ignore'], windowsHide: false });
 }
 
-// Secours (navigateur en mode application). Renvoie true si c'est une vraie fenêtre
-// (fermable par LoLPick), false si on a dû se rabattre sur un onglet du navigateur par défaut.
+// Fallback (browser in app mode). Returns true for a real window (LoLPick can close it),
+// false if we had to fall back to a tab of the default browser.
 export function openAppWindow(url, profileDir) {
   const browser = findAppBrowser();
   if (browser) {

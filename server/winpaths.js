@@ -1,5 +1,5 @@
-// Chemins Windows et Riot, indépendants du PC : outils système en chemin absolu (pas de dépendance
-// au PATH), dossiers d'installation lus dans les métadonnées du Riot Client.
+// Windows and Riot paths, valid on any PC: system tools by absolute path (no reliance on PATH),
+// install folders read from the Riot Client metadata.
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -22,10 +22,10 @@ function readJson(p) {
   }
 }
 
-// Dossiers d'installation possibles de League, du plus fiable au plus générique.
+// Possible League install folders, from the most reliable to the most generic.
 export function leagueInstallDirs() {
   const dirs = [];
-  // 1. Métadonnées du produit (écrites par le Riot Client à l'installation / mise à jour).
+  // 1. Product metadata (written by the Riot Client on install / update).
   for (const patchline of ['live', 'pbe']) {
     try {
       const yaml = fs.readFileSync(
@@ -35,13 +35,13 @@ export function leagueInstallDirs() {
       const m = yaml.match(/^product_install_full_path:\s*"?([^"\r\n]+)"?/m);
       if (m) dirs.push(m[1].trim());
     } catch {
-      /* absent */
+      /* not there */
     }
   }
-  // 2. Association dossier de jeu -> Riot Client.
+  // 2. Game folder -> Riot Client association.
   const installs = readJson(path.join(RIOT_DATA, 'RiotClientInstalls.json'));
   if (installs?.associated_client) dirs.push(...Object.keys(installs.associated_client));
-  // 3. Emplacements par défaut.
+  // 3. Default locations.
   for (const drive of ['C', 'D', 'E', 'F', 'G']) dirs.push(`${drive}:\\Riot Games\\League of Legends`);
   dirs.push('C:\\Program Files\\Riot Games\\League of Legends');
   const seen = new Set();
@@ -50,7 +50,7 @@ export function leagueInstallDirs() {
     .filter((d) => !seen.has(d.toLowerCase()) && seen.add(d.toLowerCase()));
 }
 
-// Chemin de RiotClientServices.exe (sert à lancer League).
+// Path of RiotClientServices.exe (used to launch League).
 export function findRiotClient() {
   const candidates = [];
   const installs = readJson(path.join(RIOT_DATA, 'RiotClientInstalls.json'));

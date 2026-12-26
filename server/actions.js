@@ -1,7 +1,7 @@
-// Actions autorisées depuis la page (liste blanche : pas de proxy LCU ouvert).
+// Actions the page may trigger. An allow-list: LoLPick is not an open proxy to the client API.
 const ROLES = new Set(['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY', 'FILL', 'UNSELECTED']);
 
-// Entier positif raisonnable, en nombre ou en texte de chiffres (null, [] ou 1e300 refusés).
+// Reasonable positive integer, as a number or a string of digits (null, [] or 1e300 refused).
 const int = (v, name) => {
   const n = typeof v === 'number' || (typeof v === 'string' && /^\d+$/.test(v)) ? Number(v) : NaN;
   if (!Number.isSafeInteger(n) || n < 0 || n > 2 ** 31) throw new HttpError(400, `${name} invalide`);
@@ -21,31 +21,31 @@ function lcuMessage(r) {
   return d || `HTTP ${r.status}`;
 }
 
-// État de l'action côté client, attendu jusqu'à ~1,2 s (le serveur de Riot doit confirmer
-// avant que la session locale passe « completed »). Renvoie { done, action }.
+// Waits up to ~1.2 s for the client to report the action as done (Riot's server has to confirm
+// before the local session says "completed"). Resolves to { done, action }.
 async function waitCompleted(lcu, id) {
   let action = null;
   for (let i = 0; i < 7; i++) {
     if (i) await new Promise((r) => setTimeout(r, 200));
     const r = await lcu.request('GET', '/lol-champ-select/v1/session');
-    if (r.status >= 400) return { done: true, action: null }; // plus de session : rien à verrouiller
+    if (r.status >= 400) return { done: true, action: null }; // no session any more: nothing left to lock
     action = (r.data?.actions || []).flat().find((x) => x.id === id) || null;
     if (!action || action.completed) return { done: true, action };
   }
   return { done: false, action };
 }
 
-// Verrouillage : le client accepte selon les versions POST …/complete, PATCH { completed } ou
-// PATCH de l'action entière. Il peut répondre 2xx sans rien verrouiller : on essaie donc chaque
-// méthode en vérifiant l'action après chacune, et on journalise toutes les réponses.
+// Locking in: depending on its version the client accepts POST …/complete, PATCH { completed }
+// or a PATCH of the whole action. It may answer 2xx without locking anything, so each method is
+// tried in turn, the action is checked after each one and every answer is logged.
 async function lockChampion(lcu, id, championId) {
   const base = `/lol-champ-select/v1/session/actions/${id}`;
   const trace = [];
   const note = (label, r) => trace.push(`${label}=${r.status}${r.data ? ` ${String(lcuMessage(r)).slice(0, 100)}` : ''}`);
 
   note('survol', await lcu.request('PATCH', base, { championId }));
-  // Ordre constaté en partie (client 26.x) : POST …/complete répond 204 sans verrouiller,
-  // PATCH { completed: true } verrouille. On commence donc par lui.
+  // Order observed in real games (client 26.x): POST …/complete answers 204 without locking,
+  // PATCH { completed: true } does lock. So that one goes first.
   const methods = [
     ['patch', () => lcu.request('PATCH', base, { championId, completed: true })],
     ['complete', () => lcu.request('POST', `${base}/complete`)],

@@ -1,8 +1,8 @@
-// Fenêtre de LoLPick : WebView2 dans une fenêtre sans cadre Windows, comme une app Tauri.
-// La page dessine sa propre barre de titre (logo + boutons) et pilote la fenêtre par
-// window.ipc.postMessage("drag" | "minimize" | "close"). Taille fixe (pas de redimensionnement).
-// LoLPick (Node) la lance et lui écrit sur stdin : "show" (ramener devant) ou "close".
-// Si stdin se ferme (LoLPick arrêté), la fenêtre se ferme aussi.
+// LoLPick's window: WebView2 inside a frameless Windows window, like a Tauri app.
+// The page draws its own title bar (logo + buttons) and drives the window with
+// window.ipc.postMessage("drag" | "minimize" | "close"). Fixed size (no resizing).
+// LoLPick (Node) starts it and writes to its stdin: "show" (bring to front) or "close".
+// If stdin closes (LoLPick stopped), the window closes too.
 #![windows_subsystem = "windows"]
 
 use std::io::BufRead;
@@ -37,8 +37,8 @@ fn main() -> wry::Result<()> {
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let window = WindowBuilder::new()
         .with_title("LoLPick")
-        // Taille fixe : ni redimensionnement par les bords, ni agrandissement.
-        // La hauteur est ensuite ajustée au contenu par la page ("size:<hauteur>").
+        // Fixed size: no resizing from the edges, no maximising.
+        // The page then adjusts the height to its content ("size:<height>").
         .with_inner_size(LogicalSize::new(width, 700.0))
         .with_resizable(false)
         .with_maximizable(false)
@@ -48,9 +48,9 @@ fn main() -> wry::Result<()> {
         .with_taskbar_icon(icon)
         .with_visible(false)
         .build(&event_loop)
-        .expect("création de la fenêtre");
+        .expect("window creation");
 
-    // Centrée sur l'écran courant.
+    // Centred on the current screen.
     let center = |window: &tao::window::Window| {
         if let Some(monitor) = window.current_monitor() {
             let (m, p, w) = (monitor.size(), monitor.position(), window.outer_size());
@@ -86,8 +86,8 @@ fn main() -> wry::Result<()> {
         let _ = proxy.send_event(UserEvent::StdinClosed);
     });
 
-    // La fenêtre s'affiche dès que la page a donné sa hauteur (pas de saut visible),
-    // ou au bout de 2 s si elle ne le fait pas.
+    // The window appears once the page has sent its height (no visible jump),
+    // or after 2 s if it does not.
     let fallback = event_loop.create_proxy();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(2));
@@ -106,7 +106,7 @@ fn main() -> wry::Result<()> {
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
-        let _ = &webview; // la WebView vit aussi longtemps que la boucle
+        let _ = &webview; // the WebView lives as long as the loop
         match event {
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => *control_flow = ControlFlow::Exit,
             Event::UserEvent(UserEvent::Ipc(msg)) => match msg.as_str() {
@@ -115,7 +115,7 @@ fn main() -> wry::Result<()> {
                 }
                 "minimize" => window.set_minimized(true),
                 "close" => *control_flow = ControlFlow::Exit,
-                // Hauteur du contenu (px CSS = px logiques) : la fenêtre s'y ajuste.
+                // Content height (CSS px = logical px): the window matches it.
                 m if m.starts_with("size:") => {
                     if let Ok(h) = m[5..].parse::<f64>() {
                         window.set_inner_size(LogicalSize::new(width, h.clamp(200.0, 2000.0)));
