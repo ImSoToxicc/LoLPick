@@ -22,7 +22,9 @@ function readJson(p) {
   }
 }
 
-// Possible League install folders, from the most reliable to the most generic.
+// Possible League install folders, from the most reliable to the most generic. Called every few
+// seconds while League is closed: the default locations are only tried if Riot's own files lead
+// nowhere, because a disconnected network drive can block the read for several seconds.
 export function leagueInstallDirs() {
   const dirs = [];
   // 1. Product metadata (written by the Riot Client on install / update).
@@ -41,9 +43,14 @@ export function leagueInstallDirs() {
   // 2. Game folder -> Riot Client association.
   const installs = readJson(path.join(RIOT_DATA, 'RiotClientInstalls.json'));
   if (installs?.associated_client) dirs.push(...Object.keys(installs.associated_client));
+  if (dirs.some((d) => fs.existsSync(path.join(d, 'LeagueClient.exe')))) return unique(dirs);
   // 3. Default locations.
   for (const drive of ['C', 'D', 'E', 'F', 'G']) dirs.push(`${drive}:\\Riot Games\\League of Legends`);
   dirs.push('C:\\Program Files\\Riot Games\\League of Legends');
+  return unique(dirs);
+}
+
+function unique(dirs) {
   const seen = new Set();
   return dirs
     .map((d) => path.normalize(d).replace(/[\\/]+$/, ''))

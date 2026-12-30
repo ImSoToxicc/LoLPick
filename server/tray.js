@@ -224,10 +224,10 @@ $header = Add-Item 'LoLPick' ([string][char]0xE7FC) 'header' $null
 $header.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 9.75)
 $header.Enabled = $false
 Add-Separator
-[void](Add-Item 'Ouvrir LoLPick' ([string][char]0xE8A7) '' { Send 'open' })
-[void](Add-Item 'Recharger' ([string][char]0xE72C) '' { Send 'reload' })
+[void](Add-Item $env:LOLPICK_OPEN ([string][char]0xE8A7) '' { Send 'open' })
+[void](Add-Item $env:LOLPICK_RELOAD ([string][char]0xE72C) '' { Send 'reload' })
 Add-Separator
-[void](Add-Item 'Quitter LoLPick' ([string][char]0xE7E8) 'danger' { Send 'quit' })
+[void](Add-Item $env:LOLPICK_QUIT ([string][char]0xE7E8) 'danger' { Send 'quit' })
 Update-MenuSize
 $ni.ContextMenuStrip = $menu
 $ni.add_MouseClick({ param($s, $e) if ($e.Button -eq [System.Windows.Forms.MouseButtons]::Left) { Send 'open' } })
@@ -270,13 +270,13 @@ $ni.Dispose()
 // The script is written to the data folder and run with -File (UTF-8 with BOM for PowerShell 5.1):
 // easier to read and less suspicious to antivirus software than -EncodedCommand.
 // onExit: called if the icon disappears unexpectedly (PowerShell crashed, killed…).
-export function startTray({ iconPath, scriptDir, onCommand, onExit = () => {}, log = () => {} }) {
+export function startTray({ iconPath, scriptDir, labels, onCommand, onExit = () => {}, log = () => {} }) {
   const scriptPath = path.join(scriptDir, 'tray.ps1');
   fs.writeFileSync(scriptPath, '﻿' + SCRIPT.trim() + '\r\n', 'utf8');
   const child = spawn(
     POWERSHELL,
     ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptPath],
-    { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, LOLPICK_ICON: iconPath } },
+    { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, LOLPICK_ICON: iconPath, LOLPICK_OPEN: labels.open, LOLPICK_RELOAD: labels.reload, LOLPICK_QUIT: labels.quit } },
   );
   const tray = { alive: true, ready: false, stopping: false };
   let ended = false;

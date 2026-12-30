@@ -17,6 +17,13 @@ const SUBSCRIPTIONS = [
   '/lol-matchmaking/v1/ready-check',
   '/lol-champ-select/v1/session',
   '/lol-champ-select/v1/pickable-champion-ids',
+  '/lol-champ-select/v1/skin-carousel-skins',
+  '/lol-champ-select/v1/ongoing-champion-swap',
+  '/lol-champ-select/v1/ongoing-pick-order-swap',
+  '/lol-champ-select/v1/ongoing-position-swap',
+  '/lol-perks/v1/pages',
+  '/lol-perks/v1/currentpage',
+  '/lol-lobby/v2/received-invitations',
   '/lol-summoner/v1/current-summoner',
 ].map((p) => 'OnJsonApiEvent' + p.replaceAll('/', '_'));
 

@@ -39,6 +39,19 @@ const QUEUES = [
   [400, 'Normale (draft)', 'CLASSIC', false], [490, 'Partie rapide', 'CLASSIC', false], [450, 'ARAM', 'ARAM', false],
 ];
 
+const RUNES = [
+  { id: 50, name: 'Électrocution (défaut)', primaryStyleId: 8100, subStyleId: 8300, selectedPerkIds: [8112], isValid: true, order: 0 },
+  { id: 901, name: 'Mage', primaryStyleId: 8200, subStyleId: 8300, selectedPerkIds: [8229], isValid: true, order: 1 },
+  { id: 902, name: 'Conquérant', primaryStyleId: 8000, subStyleId: 8400, selectedPerkIds: [8010], isValid: true, order: 2 },
+  { id: 903, name: 'Page incomplète', primaryStyleId: 8000, subStyleId: 0, selectedPerkIds: [], isValid: false, order: 3 },
+];
+const PERK_IDS = [8000, 8100, 8200, 8300, 8400, 8010, 8112, 8229];
+const FRIENDS = [
+  { summonerId: 2001, gameName: 'Moustache', availability: 'chat', product: 'league_of_legends' },
+  { summonerId: 2002, gameName: 'Baguette', availability: 'dnd', product: 'league_of_legends' },
+  { summonerId: 2003, gameName: 'SurTéléphone', availability: 'mobile', product: 'league_of_legends' },
+  { summonerId: 2004, gameName: 'HorsLigne', availability: 'offline', product: '' },
+];
 const NAMES = ['Kiwi', 'Moustache', 'Toi', 'NoFlashNoFun', 'Baguette'];
 const POSITIONS = ['top', 'jungle', 'middle', 'bottom', 'utility'];
 const LOCAL_CELL = 2;
@@ -63,7 +76,9 @@ export class MockLcu extends EventEmitter {
     this.lobby = null;
     this.search = null;
     this.session = null;
-    this.selection = { spell1Id: 4, spell2Id: 14 };
+    this.selection = { spell1Id: 4, spell2Id: 14, selectedSkinId: 0 };
+    this.runePage = 50;
+    this.invitations = [];
     this.timers = [];
   }
 
@@ -80,6 +95,11 @@ export class MockLcu extends EventEmitter {
       this.connected = true;
       this.log('[mock] client simulé connecté');
       this.emit('connect');
+      // An invitation from a friend, shortly after the start.
+      setTimeout(() => {
+        this.invitations = [{ invitationId: 'demo-1', fromSummonerId: 2001, fromSummonerName: 'Moustache', state: 'Pending', canAcceptInvitation: true, gameConfig: { queueId: 450 } }];
+        this._emit('/lol-lobby/v2/received-invitations', this.invitations);
+      }, 15000);
     }, 3000);
   }
 
@@ -162,6 +182,9 @@ export class MockLcu extends EventEmitter {
         [act(3, 'pick'), act(4, 'pick')],
         [act(9, 'pick')],
       ],
+      trades: [],
+      pickOrderSwaps: [0, 1, 3, 4].map((cellId, i) => ({ id: 100 + i, cellId, state: 'AVAILABLE' })),
+      positionSwaps: [0, 1, 3, 4].map((cellId, i) => ({ id: 200 + i, cellId, state: 'AVAILABLE' })),
       timer: { phase: 'PLANNING', adjustedTimeLeftInPhase: 8000, totalTimeInPhase: 8000, isInfinite: false },
     };
     this.groupIndex = -1;
@@ -191,13 +214,36 @@ export class MockLcu extends EventEmitter {
     return rand(CHAMPS.filter((c) => !taken.has(c[0])))[0];
   }
 
+  _swaps() {
+    const s = this.session;
+    return [['champion', s.trades], ['pick-order', s.pickOrderSwaps], ['position', s.positionSwaps]].flatMap(([kind, list]) => list.map((swap) => ({ kind, swap })));
+  }
+
+  // Exchange between the player and an ally, once accepted.
+  _doSwap(kind, swap) {
+    const mine = this._cell(LOCAL_CELL);
+    const ally = this._cell(swap.cellId);
+    if (kind === 'champion') [mine.championId, ally.championId] = [ally.championId, mine.championId];
+    else if (kind === 'position') [mine.assignedPosition, ally.assignedPosition] = [ally.assignedPosition, mine.assignedPosition];
+    else {
+      const [a, b] = [LOCAL_CELL, swap.cellId].map((c) => this.session.actions.flat().find((x) => x.type === 'pick' && x.actorCellId === c));
+      if (!a.completed && !b.completed) [a.actorCellId, b.actorCellId] = [b.actorCellId, a.actorCellId];
+    }
+    swap.state = 'AVAILABLE';
+    this._pushSession();
+  }
+
   _startGroup(i) {
     const s = this.session;
     this.groupIndex = i;
+    // An ally asks to exchange pick order at the start of the bans.
+    if (i === 0) this._later(4000, () => ((s.pickOrderSwaps[0].state = 'RECEIVED'), this._pushSession()));
     const group = s.actions[i];
     if (!group) {
-      s.timer = { phase: 'FINALIZATION', totalTimeInPhase: 15000, isInfinite: false };
-      this.phaseEnd = Date.now() + 15000;
+      s.timer = { phase: 'FINALIZATION', totalTimeInPhase: 25000, isInfinite: false };
+      this.phaseEnd = Date.now() + 25000;
+      s.trades = [0, 1, 3, 4].map((cellId, k) => ({ id: 300 + k, cellId, state: 'AVAILABLE' }));
+      s.pickOrderSwaps = [];
       this._pushSession();
       return;
     }
@@ -218,7 +264,7 @@ export class MockLcu extends EventEmitter {
         if (this._taken().has(a.championId)) a.championId = this._randomFree();
         this._pushSession();
       });
-      this._later(hoverAt + 1500 + Math.random() * 3000, () => this._complete(a, a.championId || this._randomFree()));
+      this._later(hoverAt + 1500 + Math.random() * 3000, () => this._complete(a, a.championId && !this._taken().has(a.championId) ? a.championId : this._randomFree()));
     }
     this._pushSession();
   }
@@ -269,6 +315,8 @@ export class MockLcu extends EventEmitter {
     if (raw) {
       m = p.match(/champion-icons\/(\d+)\.png$/);
       if (m) return { status: 200, data: iconSvg(Number(m[1])), contentType: 'image/svg+xml' };
+      m = p.match(/(?:perk-images|champion-tiles)\/(\d+)\.(?:png|jpg)$/);
+      if (m) return { status: 200, data: iconSvg(Number(m[1])), contentType: 'image/svg+xml' };
       m = p.match(/Summoner(\w+)\.png$/);
       if (m) {
         const sp = SPELLS.find((s) => p.includes(s[2]));
@@ -312,6 +360,40 @@ export class MockLcu extends EventEmitter {
       case 'GET /lol-game-queues/v1/queues':
         return ok(QUEUES.map(([id, description, gameMode, isRanked]) => ({ id, description, shortName: description, gameMode, isRanked, category: 'PvP', queueAvailability: 'Available', mapId: gameMode === 'ARAM' ? 12 : 11 })));
 
+      case 'GET /lol-game-data/assets/v1/perks.json':
+        return ok(PERK_IDS.filter((id) => id % 100).map((id) => ({ id, name: String(id), iconPath: `/lol-game-data/assets/v1/perk-images/${id}.png` })));
+      case 'GET /lol-game-data/assets/v1/perkstyles.json':
+        return ok({ styles: PERK_IDS.filter((id) => id % 100 === 0).map((id) => ({ id, name: String(id), iconPath: `/lol-game-data/assets/v1/perk-images/${id}.png` })) });
+      case 'GET /lol-perks/v1/pages':
+        return ok(RUNES);
+      case 'GET /lol-perks/v1/currentpage':
+        return ok(RUNES.find((r) => r.id === this.runePage));
+      case 'PUT /lol-perks/v1/currentpage':
+        if (!RUNES.some((r) => r.id === body)) return notFound();
+        this.runePage = body;
+        this._emit('/lol-perks/v1/currentpage', body);
+        return ok();
+      case 'GET /lol-champ-select/v1/skin-carousel-skins': {
+        const id = this.session && this._cell(LOCAL_CELL).championId;
+        if (!id) return ok([]);
+        const skin = (n, extra = {}) => ({ id: id * 1000 + n, championId: id, name: `${CHAMPS.find((c) => c[0] === id)[1]}${n ? ` skin ${n}` : ''}`, tilePath: `/lol-game-data/assets/v1/champion-tiles/${id * 7 + n}.jpg`, unlocked: true, disabled: false, childSkins: [], ...extra });
+        return ok([skin(0), skin(1, { childSkins: [skin(2, { colors: ['#D33528', '#D33528'] }), skin(3, { colors: ['#27448F', '#54209B'], unlocked: false })] }), skin(4), skin(5, { unlocked: false })]);
+      }
+      case 'GET /lol-chat/v1/friends':
+        return ok(FRIENDS);
+      case 'POST /lol-lobby/v2/lobby/invitations': {
+        const friend = FRIENDS.find((f) => f.summonerId === body?.[0]?.toSummonerId);
+        if (!this.lobby || !friend) return bad('invitation impossible');
+        this._later(2000, () => {
+          if (!this.lobby || this.lobby.members.length > 1) return;
+          this.lobby.members.push({ summonerId: friend.summonerId, gameName: friend.gameName, isLeader: false, firstPositionPreference: 'TOP', secondPositionPreference: 'FILL' });
+          this._emit('/lol-lobby/v2/lobby', this.lobby);
+        });
+        return ok();
+      }
+      case 'GET /lol-lobby/v2/received-invitations':
+        return ok(this.invitations);
+
       case 'POST /lol-lobby/v2/lobby': {
         if (!['None', 'Lobby'].includes(this.phase)) return bad('impossible maintenant');
         const q = QUEUES.find((x) => x[0] === body?.queueId);
@@ -322,6 +404,7 @@ export class MockLcu extends EventEmitter {
           puuid: 'mock-puuid',
           gameName: 'Toi',
           isLeader: true,
+          allowedInviteOthers: true,
           firstPositionPreference: prev?.firstPositionPreference || 'UNSELECTED',
           secondPositionPreference: prev?.secondPositionPreference || 'UNSELECTED',
         };
@@ -388,6 +471,33 @@ export class MockLcu extends EventEmitter {
         this._clearTimers();
         this._setPhase('Lobby');
         return ok();
+    }
+
+    m = p.match(/^\/lol-lobby\/v2\/received-invitations\/([\w-]+)\/(accept|decline)$/);
+    if (m && method === 'POST') {
+      const invite = this.invitations.find((i) => i.invitationId === m[1]);
+      if (!invite) return notFound();
+      this.invitations = [];
+      this._emit('/lol-lobby/v2/received-invitations', []);
+      if (m[2] === 'decline') return ok();
+      await this.request('POST', '/lol-lobby/v2/lobby', { queueId: invite.gameConfig.queueId });
+      Object.assign(this.lobby.localMember, { isLeader: false, allowedInviteOthers: false });
+      this.lobby.members.unshift({ summonerId: 2001, gameName: 'Moustache', isLeader: true, firstPositionPreference: 'TOP', secondPositionPreference: 'FILL' });
+      this._emit('/lol-lobby/v2/lobby', this.lobby);
+      return ok();
+    }
+
+    m = p.match(/^\/lol-champ-select\/v1\/session\/(champion|pick-order|position)-swaps\/(\d+)\/(request|accept|decline|cancel)$/);
+    if (m && method === 'POST' && this.session) {
+      const { swap } = this._swaps().find((x) => x.kind === m[1] && x.swap.id === Number(m[2])) || {};
+      if (!swap || swap.state !== { request: 'AVAILABLE', cancel: 'SENT' }[m[3]] && (m[3] === 'request' || m[3] === 'cancel' || swap.state !== 'RECEIVED')) return bad('échange impossible');
+      if (m[3] === 'accept') this._doSwap(m[1], swap);
+      else {
+        swap.state = m[3] === 'request' ? 'SENT' : 'AVAILABLE';
+        this._pushSession();
+        if (m[3] === 'request') this._later(2500, () => swap.state === 'SENT' && this.session && this._doSwap(m[1], swap)); // the ally accepts
+      }
+      return ok();
     }
 
     m = p.match(/^\/lol-champ-select\/v1\/session\/actions\/(\d+)(\/complete)?$/);

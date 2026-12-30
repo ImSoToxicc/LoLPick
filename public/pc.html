@@ -56,8 +56,16 @@
       .fw h2 { color: var(--warn); }
       .fw p { margin: 0 0 10px; font-size: 13px; }
       .fw .btn { min-height: 42px; font-size: 13px; }
+      .new { border-color: rgba(10, 200, 185, 0.5); }
+      .new h2 { color: var(--teal); }
+      .new p { margin: 0 0 10px; font-size: 13px; }
+      .new .btn { min-height: 42px; font-size: 13px; }
+      .check { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12.5px; color: var(--muted); cursor: pointer; }
+      .check input { width: 16px; height: 16px; accent-color: var(--gold); flex: none; margin: 0; }
+      .foot span { flex: 1; }
       .foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 12.5px; }
       .foot button { height: 32px; color: var(--enemy); border-color: rgba(255, 77, 97, 0.4); flex: none; }
+      .foot button.lang { color: var(--muted); border-color: var(--line); }
       .note { font-size: 11px; color: var(--muted); margin: 8px 2px 0; }
     </style>
   </head>
@@ -67,15 +75,21 @@
       <span class="who" id="mode"></span>
       <div class="grow"></div>
       <div class="win-controls" id="winControls" hidden>
-        <button class="win-btn" data-win="minimize" title="Réduire" aria-label="Réduire">
+        <button class="win-btn" data-win="minimize" data-i18n title="Réduire" aria-label="Réduire">
           <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" /></svg>
         </button>
-        <button class="win-btn close" data-win="close" title="Fermer (LoLPick reste dans la zone de notification)" aria-label="Fermer">
+        <button class="win-btn close" data-win="close" data-i18n title="Fermer (LoLPick reste dans la zone de notification)" aria-label="Fermer">
           <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m2.5 2.5 7 7m0-7-7 7" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" /></svg>
         </button>
       </div>
     </header>
     <main class="pc">
+      <section class="card new" id="updateCard" hidden>
+        <h2 data-i18n>Nouvelle version</h2>
+        <p id="updateText"></p>
+        <button class="btn primary block" id="updateBtn" data-i18n>Ouvrir la page de téléchargement</button>
+      </section>
+
       <section class="card">
         <h2>League of Legends</h2>
         <div class="status">
@@ -84,33 +98,35 @@
         </div>
         <button class="btn primary block" id="launchBtn" hidden>Lancer League of Legends</button>
         <p class="hint" id="launchHint" hidden></p>
+        <label class="check" id="autostartRow" hidden><input type="checkbox" id="autostart"><span data-i18n>Démarrer LoLPick avec Windows (sans ouvrir cette fenêtre)</span></label>
       </section>
 
       <section class="card fw" id="fwCard" hidden>
-        <h2>Pare-feu Windows</h2>
+        <h2 data-i18n>Pare-feu Windows</h2>
         <p id="fwText"></p>
-        <button class="btn primary block" id="fwBtn">Autoriser LoLPick</button>
+        <button class="btn primary block" id="fwBtn" data-i18n>Autoriser LoLPick</button>
       </section>
 
       <section class="card">
-        <h2>Téléphone</h2>
+        <h2 data-i18n>Téléphone</h2>
         <div class="pair-row">
           <div class="pc-qr" id="qr"></div>
           <div class="pair-side">
-            <p class="sub">Scanne le QR code avec l'appareil photo du téléphone, ou tape l'adresse ci-dessous dans son navigateur.</p>
-            <p class="sub">Le téléphone doit être sur le même Wi-Fi que ce PC.</p>
+            <p class="sub" data-i18n>Scanne le QR code avec l'appareil photo du téléphone, ou tape l'adresse ci-dessous dans son navigateur.</p>
+            <p class="sub" data-i18n>Le téléphone doit être sur le même Wi-Fi que ce PC.</p>
           </div>
         </div>
-        <div class="url-row"><code id="url">…</code><button id="copy">Copier</button></div>
+        <div class="url-row"><code id="url">…</code><button id="copy" data-i18n>Copier</button></div>
         <p class="sub" id="fixed" style="margin:6px 0 0;font-size:11.5px"></p>
         <div class="phones" id="phones"></div>
       </section>
 
       <div class="foot">
-        <span class="sub" style="margin:0">Le pilotage se fait depuis le téléphone.</span>
-        <button id="quit">Quitter LoLPick</button>
+        <span class="sub" style="margin:0" data-i18n>Le pilotage se fait depuis le téléphone.</span>
+        <button id="langBtn" class="lang"></button>
+        <button id="quit" data-i18n>Quitter LoLPick</button>
       </div>
-      <p class="note">Fermer cette fenêtre laisse LoLPick tourner dans la zone de notification de la barre des tâches (icône LoLPick) : clic dessus pour rouvrir, clic droit pour recharger ou quitter.</p>
+      <p class="note" data-i18n>Fermer cette fenêtre laisse LoLPick tourner dans la zone de notification de la barre des tâches (icône LoLPick) : clic dessus pour rouvrir, clic droit pour recharger ou quitter.</p>
     </main>
     <div id="toasts" class="toasts"></div>
     <script src="/pc.js" type="module"></script>

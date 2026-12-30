@@ -1,3 +1,5 @@
+import { SWAPS } from './state.js';
+
 // Actions the page may trigger. An allow-list: LoLPick is not an open proxy to the client API.
 const ROLES = new Set(['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY', 'FILL', 'UNSELECTED']);
 
@@ -22,13 +24,14 @@ function lcuMessage(r) {
 }
 
 // Waits up to ~1.2 s for the client to report the action as done (Riot's server has to confirm
-// before the local session says "completed"). Resolves to { done, action }.
+// before the local session says "completed"). Resolves to { done, action }; action is null if it no
+// longer exists (champion select over or cancelled).
 async function waitCompleted(lcu, id) {
   let action = null;
   for (let i = 0; i < 7; i++) {
     if (i) await new Promise((r) => setTimeout(r, 200));
     const r = await lcu.request('GET', '/lol-champ-select/v1/session');
-    if (r.status >= 400) return { done: true, action: null }; // no session any more: nothing left to lock
+    if (r.status >= 500) continue; // internal error of the client: ask again
     action = (r.data?.actions || []).flat().find((x) => x.id === id) || null;
     if (!action || action.completed) return { done: true, action };
   }
@@ -56,6 +59,15 @@ async function lockChampion(lcu, id, championId) {
     if (label === 'action' && !last) continue;
     note(label, await run(last));
     const { done, action } = await waitCompleted(lcu, id);
+    if (done && !action) {
+      console.log(`[action] verrouillage sans objet (action ${id} disparue) : ${trace.join(' | ')}`);
+      throw new HttpError(409, 'La sélection des champions est terminée ou annulée');
+    }
+    // Time ran out meanwhile: the client completed the action with something else.
+    if (done && action.championId !== championId) {
+      console.log(`[action] action ${id} terminée avec le champion ${action.championId} au lieu de ${championId} : ${trace.join(' | ')}`);
+      throw new HttpError(409, 'Trop tard : le client League a terminé ce tour avec un autre choix');
+    }
     if (done) {
       console.log(`[action] verrouillé via ${label} (action ${id}, champion ${championId}) : ${trace.join(' | ')}`);
       return;
@@ -67,7 +79,15 @@ async function lockChampion(lcu, id, championId) {
   throw new HttpError(409, 'Le client League n’a pas verrouillé ce champion');
 }
 
-export async function runAction(lcu, body) {
+export async function runAction(client, body, store) {
+  // Timeout or connection lost: say so rather than "internal error".
+  const lcu = {
+    request: (...args) =>
+      client.request(...args).catch((e) => {
+        console.log(`[action] ${e.message}`);
+        throw new HttpError(504, 'Le client League ne répond pas, réessaie');
+      }),
+  };
   const call = async (method, p, payload) => {
     const r = await lcu.request(method, p, payload);
     if (r.status >= 400) {
@@ -121,6 +141,26 @@ export async function runAction(lcu, body) {
       return call('POST', `/lol-champ-select/v1/session/bench/swap/${int(body.championId, 'championId')}`);
     case 'reroll':
       return call('POST', '/lol-champ-select/v1/session/my-selection/reroll');
+    case 'skin':
+      return call('PATCH', '/lol-champ-select/v1/session/my-selection', { selectedSkinId: int(body.skinId, 'skinId') });
+    case 'runes':
+      return call('PUT', '/lol-perks/v1/currentpage', int(body.pageId, 'pageId'));
+    case 'swap': {
+      const api = Object.hasOwn(SWAPS, body.kind) && SWAPS[body.kind][1];
+      if (!api || !['request', 'accept', 'decline', 'cancel'].includes(body.op)) throw new HttpError(400, 'échange invalide');
+      return call('POST', `/lol-champ-select/v1/session/${api}s/${int(body.id, 'id')}/${body.op}`);
+    }
+    case 'inviteFriend': {
+      const summonerId = store.friendKeys.get(body.friend);
+      if (!summonerId) throw new HttpError(409, 'Cet ami n’est plus disponible, rouvre la liste');
+      return call('POST', '/lol-lobby/v2/lobby/invitations', [{ toSummonerId: summonerId }]);
+    }
+    case 'invitation': {
+      // Only an invitation currently shown: its identifier goes into the address of the request.
+      const invite = store.s.invites.find((i) => i.id === body.id);
+      if (!invite) throw new HttpError(409, 'Cette invitation a expiré');
+      return call('POST', `/lol-lobby/v2/received-invitations/${encodeURIComponent(invite.id)}/${body.accept === true ? 'accept' : 'decline'}`);
+    }
     case 'playAgain':
       return call('POST', '/lol-lobby/v2/play-again');
     default:

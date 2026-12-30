@@ -18,11 +18,19 @@ import { startTray } from './tray.js';
 import { checkFirewall, fixFirewall } from './firewall.js';
 import { startMdns, MDNS_NAME } from './mdns.js';
 import { lanInterfaces, isLanAddress } from './lan.js';
+import { watchUpdates, RELEASE_PAGE } from './update.js';
+import { autostartEnabled, setAutostart, refreshAutostart } from './autostart.js';
+import { EXPLORER } from './winpaths.js';
+import pkg from '../package.json' with { type: 'json' };
 import { spawn } from 'node:child_process';
 
 const IS_SEA = sea.isSea();
 const APP_MODE = IS_SEA || process.argv.includes('--app');
 const MOCK = process.argv.includes('--mock');
+const BACKGROUND = process.argv.includes('--background'); // started with Windows: icon only, no window
+// Notifications and icon menu follow the language of Windows; the pages follow the browser's.
+const FRENCH = Intl.DateTimeFormat().resolvedOptions().locale.startsWith('fr');
+const tr = (fr, en) => (FRENCH ? fr : en);
 const ROOT = IS_SEA ? path.dirname(process.execPath) : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC_DIR = path.join(ROOT, 'public');
 // The exe is portable: its settings live in %LOCALAPPDATA%\LoLPick, not next to the exe.
@@ -52,7 +60,7 @@ if (APP_MODE) {
   process.on('unhandledRejection', (e) => log('[rejet]', e?.stack || e));
 }
 
-// --- Settings (port only) -----------------------------------------------------------
+// --- Settings -------------------------------------------------------------------------
 function loadConfig() {
   let cfg = {};
   try {
@@ -60,15 +68,29 @@ function loadConfig() {
   } catch {
     /* first run */
   }
-  // The only setting is the port. Keys written by older versions are dropped.
-  const merged = { port: Number(cfg.port) || 8787 };
-  if (JSON.stringify(merged) !== JSON.stringify(cfg)) fs.writeFileSync(CONFIG_FILE, JSON.stringify(merged, null, 2));
+  // Keys written by older versions are dropped.
+  const merged = { port: validPort(cfg?.port) || 8787, checkUpdates: cfg?.checkUpdates !== false };
+  if (JSON.stringify(merged) !== JSON.stringify(cfg)) {
+    try {
+      fs.writeFileSync(CONFIG_FILE, JSON.stringify(merged, null, 2));
+    } catch {
+      /* read-only file: the setting still applies */
+    }
+  }
   return merged;
+}
+// A mistyped port must not prevent LoLPick from starting.
+function validPort(v) {
+  const n = Number(v);
+  return Number.isInteger(n) && n > 0 && n < 65536 ? n : 0;
 }
 const config = loadConfig();
 const portArg = process.argv.find((a) => a.startsWith('--port='));
-if (portArg) config.port = Number(portArg.split('=')[1]);
+if (portArg) config.port = validPort(portArg.split('=')[1]) || config.port;
 let port = config.port;
+// App mode falls back to other ports: the next ones if a program uses the first, then distant ones
+// because Windows (Hyper-V, WSL, Docker) reserves whole blocks of about 100 ports.
+const PORTS = [...Array.from({ length: 11 }, (_, i) => config.port + i), 18787, 28787, 38787].filter(validPort);
 
 // --- HTTP helpers --------------------------------------------------------------------
 const MIME = {
@@ -176,14 +198,16 @@ async function readPublic(rel) {
 }
 
 // --- Startup: single instance ----------------------------------------------------------
-function probeExisting(p) {
+// Who answers on this port of the PC: 'lolpick', 'other' (another program) or null (nobody).
+function probe(p) {
   return new Promise((resolve) => {
     const req = http.get({ host: '127.0.0.1', port: p, path: '/api/ping', timeout: 800 }, (res) => {
       let body = '';
-      res.on('data', (c) => (body += c));
-      res.on('end', () => resolve(body.includes('"lolpick"')));
+      res.on('data', (c) => body.length < 1000 && (body += c));
+      res.on('error', () => resolve('other'));
+      res.on('end', () => resolve(body.includes('"lolpick"') ? 'lolpick' : 'other'));
     });
-    req.on('error', () => resolve(false));
+    req.on('error', () => resolve(null));
     req.on('timeout', () => req.destroy());
   });
 }
@@ -264,41 +288,76 @@ function closeHostWindow() {
   }
 }
 
-// (no top-level await: the exe bundle is CommonJS)
-// Single instance: LoLPick may have taken a neighbouring port if 8787 was busy.
-async function findRunning() {
-  if (!APP_MODE) return false;
-  for (let p = config.port; p < config.port + 11; p++) {
-    if (await probeExisting(p)) {
-      port = p;
-      return true;
-    }
-  }
-  return false;
+// LoLPick is already running: ask it to show its window.
+function handOver(p) {
+  if (BACKGROUND) process.exit(0);
+  const req = http.request({ host: '127.0.0.1', port: p, path: '/api/show', method: 'POST', timeout: 1500 }, () => process.exit(0));
+  req.on('timeout', () => req.destroy());
+  req.on('error', () => process.exit(0));
+  req.end();
 }
-findRunning().then((running) => {
-  if (running) {
-    // LoLPick is already running: ask it to show its window.
-    log('[app] déjà lancé, affichage de la fenêtre existante');
-    const req = http.request({ host: '127.0.0.1', port, path: '/api/show', method: 'POST', timeout: 1500 }, () => process.exit(0));
-    req.on('error', () => {
-      openWindow();
-      setTimeout(() => process.exit(0), 300);
-    });
-    req.end();
-  } else start();
-});
 
-function start() {
+const tryListen = (server, p) =>
+  new Promise((resolve) => {
+    const failed = (e) => resolve(e.code || e.message);
+    server.once('error', failed);
+    server.listen(p, '0.0.0.0', () => {
+      server.removeListener('error', failed);
+      resolve(null);
+    });
+  });
+
+// The port is taken before anything else starts (log, icon, connection to League): two instances
+// launched at the same time cannot both run, the second one finds the first on its port.
+// (no top-level await: the exe bundle is CommonJS)
+async function boot() {
   if (APP_MODE) {
-    // The previous session's log is kept (lolpick.prev.log), useful after a crash.
-    try {
-      fs.renameSync(LOG_FILE, path.join(DATA_DIR, 'lolpick.prev.log'));
-    } catch {
-      /* no previous log */
-    }
-    logStream = fs.createWriteStream(LOG_FILE, { flags: 'w' });
+    const found = await Promise.all(PORTS.map(probe));
+    const running = PORTS[found.indexOf('lolpick')];
+    if (running) return handOver(running);
   }
+  const server = http.createServer();
+  const starting = (req, res) => send(res, 200, { app: 'lolpick' }); // until start() takes over
+  server.on('request', starting);
+  const errors = [];
+  for (const p of APP_MODE ? PORTS : [config.port]) {
+    const error = await tryListen(server, p);
+    const who = await probe(p);
+    // Listening, and 127.0.0.1 leads here: a program listening on 127.0.0.1 only would let us
+    // take the port for the network while keeping the PC window for itself.
+    if (!error && who !== 'other') {
+      port = p;
+      server.removeListener('request', starting);
+      return start(server, errors);
+    }
+    if (error && APP_MODE && who === 'lolpick') return handOver(p);
+    errors.push(`port ${p} indisponible (${error || 'utilisé par un autre programme'})`);
+    if (!error) {
+      server.closeAllConnections();
+      await new Promise((r) => server.close(r));
+    }
+  }
+  openLog();
+  errors.forEach((e) => log(`[app] ${e}`));
+  log(`Change "port" dans ${CONFIG_FILE} ou lance avec --port=XXXX.`);
+  setTimeout(() => process.exit(1), 200); // lets the log reach the disk
+}
+
+function openLog() {
+  if (!APP_MODE) return;
+  // The previous session's log is kept (lolpick.prev.log), useful after a crash.
+  try {
+    fs.renameSync(LOG_FILE, path.join(DATA_DIR, 'lolpick.prev.log'));
+  } catch {
+    /* no previous log */
+  }
+  logStream = fs.createWriteStream(LOG_FILE, { flags: 'w' });
+  logStream.on('error', () => {}); // disk full, file locked: LoLPick works without a log
+}
+
+function start(server, portErrors) {
+  openLog();
+  portErrors.forEach((e) => log(`[app] ${e}`));
   const lcu = MOCK ? new MockLcu({ log }) : new LcuClient({ log });
   const store = new StateStore(lcu, { log });
   lcu.start();
@@ -309,22 +368,28 @@ function start() {
   refreshCanLaunch();
   lcu.on('connect', () => {
     clearTimeout(launchTimer);
-    store.setApp({ launching: false });
+    store.setApp({ launching: false, launchNote: '' });
   });
+  // Launch given up: the button comes back, with the reason.
+  const launchFailed = (launchNote) => {
+    clearTimeout(launchTimer);
+    if (!lcu.connected) store.setApp({ launching: false, launchNote });
+  };
   function doLaunch() {
     if (lcu.connected || store.app.launching) return;
     if (MOCK) lcu.launch();
     else {
       try {
-        launchLeague({ log });
+        launchLeague({ log, onNote: (launchNote) => !lcu.connected && store.setApp({ launchNote }), onFail: launchFailed });
       } catch (e) {
         throw new HttpError(400, e.message);
       }
     }
     log('[app] lancement de League of Legends');
-    store.setApp({ launching: true });
+    store.setApp({ launching: true, launchNote: '' });
     clearTimeout(launchTimer);
-    launchTimer = setTimeout(() => store.setApp({ launching: false }), 180000); // same delay as launchLeague
+    // A little longer than launchLeague's own deadline, which gives a more precise reason.
+    launchTimer = setTimeout(() => launchFailed('League met trop de temps à démarrer (mise à jour en cours ?). Regarde sur le PC, ou réessaie.'), 200000);
   }
 
   // --- Windows Firewall (checked at startup and whenever the PC window opens) ------------
@@ -337,7 +402,34 @@ function start() {
     store.setApp({ firewall: fw });
   }
   refreshFirewall(true);
-  startMdns({ log });
+  let fixedName = false;
+  startMdns({
+    log,
+    onOwner: (mine) => {
+      fixedName = mine;
+      store.setApp({ fixedName: mine });
+    },
+  });
+  store.setApp({ version: pkg.version });
+
+  // --- New version, start with Windows (the exe only: they make no sense for a source checkout) ---
+  if (IS_SEA && config.checkUpdates) {
+    let announced = null;
+    watchUpdates({
+      current: pkg.version,
+      log,
+      onUpdate: (version) => {
+        store.setApp({ update: version });
+        if (announced === version) return;
+        announced = version;
+        log(`[maj] version ${version} disponible`);
+        tray?.balloon(tr(`LoLPick ${version} est disponible`, `LoLPick ${version} is available`), tr('Ouvre la fenêtre de LoLPick pour la télécharger.', 'Open the LoLPick window to download it.'));
+      },
+    });
+  }
+  const refreshAutostartState = async () => IS_SEA && store.setApp({ autostart: await autostartEnabled() });
+  if (IS_SEA) refreshAutostart(process.execPath).then(refreshAutostartState);
+
   let clientLogWindow = 0;
   let clientLogCount = 0;
 
@@ -388,9 +480,11 @@ function start() {
     const msg = `event: state\ndata: ${JSON.stringify(snap)}\n\n`;
     for (const res of clients.keys()) stream(res, msg);
   });
+  // Heartbeat, visible to the page: without it a phone whose connection died silently (Wi-Fi
+  // change, sleep) would keep showing an old state. Frequent: a ready check only lasts 12 s.
   setInterval(() => {
-    for (const res of clients.keys()) stream(res, ': ping\n\n');
-  }, 15000);
+    for (const res of clients.keys()) stream(res, 'event: ping\ndata: {}\n\n');
+  }, 2000);
   // A client that stopped reading would grow the send queue forever: drop it.
   function stream(res, data) {
     if (res.writableLength > 1024 * 1024) res.destroy();
@@ -416,7 +510,10 @@ function start() {
       if (tray?.alive) {
         if (!hiddenNotified) {
           hiddenNotified = true;
-          tray.balloon('LoLPick tourne toujours', "Le téléphone garde la main. Clic sur l'icône pour rouvrir la fenêtre.");
+          tray.balloon(
+            tr('LoLPick tourne toujours', 'LoLPick is still running'),
+            tr("Le téléphone garde la main. Clic sur l'icône pour rouvrir la fenêtre.", 'Your phone stays in control. Click the icon to reopen the window.'),
+          );
         }
         log('[app] fenêtre fermée : LoLPick reste dans la zone de notification');
       } else {
@@ -465,7 +562,7 @@ function start() {
     closePcWindows();
     closeHostWindow();
     tray?.stop();
-    const args = process.argv.slice(1).filter((a) => a !== process.execPath);
+    const args = process.argv.slice(1).filter((a) => a !== process.execPath && a !== '--background');
     setTimeout(() => {
       server.closeAllConnections?.();
       server.close(() => {
@@ -484,6 +581,7 @@ function start() {
         // A real .ico file (extracted from the exe), also used by the notifications.
         iconPath: windowHost()?.icon || (IS_SEA ? process.execPath : path.join(ROOT, 'assets', 'icon.ico')),
         scriptDir: DATA_DIR,
+        labels: { open: tr('Ouvrir LoLPick', 'Open LoLPick'), reload: tr('Recharger', 'Reload'), quit: tr('Quitter LoLPick', 'Quit LoLPick') },
         log,
         onCommand: (cmd) => {
           if (cmd === 'open') showWindow();
@@ -501,8 +599,12 @@ function start() {
       });
   let tray = APP_MODE ? createTray() : null;
   const updateTip = (s) => {
-    const lol = s.connected ? 'League connecté' : s.app?.launching ? 'lancement de League…' : 'League non lancé';
-    const phones = s.app?.phones ? ` · ${s.app.phones} tél.` : '';
+    const lol = s.connected
+      ? tr('League connecté', 'League connected')
+      : s.app?.launching
+        ? tr('lancement de League…', 'starting League…')
+        : tr('League non lancé', 'League not running');
+    const phones = s.app?.phones ? ` · ${s.app.phones} ${tr('tél.', s.app.phones > 1 ? 'phones' : 'phone')}` : '';
     tray?.tip(`LoLPick — ${lol}${phones}`);
   };
   store.on('change', updateTip);
@@ -561,8 +663,10 @@ function start() {
       if (pc) {
         pcSeen = true;
         refreshFirewall();
+        refreshAutostartState(); // may have been changed in the Task Manager
       }
       res.on('error', () => clients.delete(res)); // writing to a client that has just left
+      req.socket.setKeepAlive(true, 10000); // a phone that vanished stops being counted
       clients.set(res, { pc, local: isLocal(req) });
       onClientsChanged();
       res.write(`retry: 1500\nevent: state\ndata: ${JSON.stringify(store.snapshot())}\n\n`);
@@ -588,7 +692,7 @@ function start() {
       // Caller-provided content: cleaned and truncated before it reaches the log.
       const what = `${String(type).replace(/\W/g, '').slice(0, 40)} ${JSON.stringify(params).slice(0, 200)} (${who})`;
       try {
-        const data = await runAction(lcu, body);
+        const data = await runAction(lcu, body, store);
         log(`[action] ${what} -> ok ${Date.now() - t0} ms`);
         store.refresh('phase', 'lobby', 'search', 'session');
         return send(res, 200, { ok: true, data: data ?? null });
@@ -596,6 +700,12 @@ function start() {
         log(`[action] ${what} -> ÉCHEC : ${e.message}`);
         throw e;
       }
+    }
+
+    // Friends who can be invited: read when the list is opened, never part of the live state.
+    if (p === '/api/friends' && req.method === 'GET') {
+      if (!lcu.connected) throw new HttpError(503, "League n'est pas lancé (ou pas encore connecté)");
+      return send(res, 200, await store.friends());
     }
 
     // Reports from the phone (errors, ignored taps), rate limited to keep the log readable.
@@ -614,7 +724,7 @@ function start() {
       if (!isLocal(req)) return send(res, 403, { error: 'réservé au PC' });
       const urls = lanAddresses().map((a) => ({ ...a, url: pairUrl(a.address) }));
       const qr = urls[0] ? await QRCode.toString(urls[0].url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }) : null;
-      return send(res, 200, { urls, qr, fixed: `http://${MDNS_NAME}:${port}/`, mock: MOCK, appMode: APP_MODE });
+      return send(res, 200, { urls, qr, fixed: fixedName ? `http://${MDNS_NAME}:${port}/` : null, mock: MOCK, appMode: APP_MODE });
     }
 
     if (p === '/api/quit' && req.method === 'POST') {
@@ -644,6 +754,26 @@ function start() {
       return send(res, 200, { ok: true, firewall: store.app.firewall });
     }
 
+    if (p === '/api/autostart' && req.method === 'POST') {
+      if (!isLocal(req) || !IS_SEA) return send(res, 403, { error: 'réservé au PC' });
+      const { enabled } = await readBody(req);
+      try {
+        await setAutostart(enabled === true, process.execPath);
+      } catch (e) {
+        throw new HttpError(400, e.message);
+      }
+      log(`[app] démarrage avec Windows : ${enabled === true ? 'oui' : 'non'}`);
+      await refreshAutostartState();
+      return send(res, 200, { ok: true });
+    }
+
+    // Opens the download page in the PC's browser (fixed address).
+    if (p === '/api/update/open' && req.method === 'POST') {
+      if (!isLocal(req)) return send(res, 403, { error: 'réservé au PC' });
+      spawn(EXPLORER, [RELEASE_PAGE], { detached: true, stdio: 'ignore' }).on('error', (e) => log(`[maj] ${e.message}`)).unref();
+      return send(res, 200, { ok: true });
+    }
+
     // A 2nd instance of the exe asks this one to show its window.
     if (p === '/api/show' && req.method === 'POST') {
       if (!isLocal(req)) return send(res, 403, { error: 'réservé au PC' });
@@ -656,7 +786,7 @@ function start() {
     return send(res, 404, { error: 'introuvable' });
   }
 
-  const server = http.createServer((req, res) => {
+  server.on('request', (req, res) => {
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
     handle(req, res).catch((e) => {
       const status = e instanceof HttpError ? e.status : 500;
@@ -666,36 +796,23 @@ function start() {
     });
   });
 
-  let tries = 0;
-  server.on('error', (e) => {
-    // Port taken by another program: in app mode, try the next ones.
-    if (e.code === 'EADDRINUSE' && APP_MODE && tries < 10) {
-      tries++;
-      port++;
-      return server.listen(port, '0.0.0.0');
-    }
-    if (e.code === 'EADDRINUSE') {
-      log(`Le port ${port} est déjà utilisé (LoLPick tourne peut-être déjà).`);
-      log(`Change "port" dans ${CONFIG_FILE} ou lance avec --port=XXXX.`);
-      process.exit(1);
-    }
-    throw e;
-  });
+  server.on('error', (e) => log(`[http] ${e.message}`));
 
-  server.listen(port, '0.0.0.0', async () => {
-    log(`[app] LoLPick ${MOCK ? '(démo) ' : ''}en écoute sur le port ${port} — données : ${DATA_DIR}`);
-    if (APP_MODE) {
-      openWindow();
-      return;
-    }
-    const addrs = lanAddresses();
-    console.log('\n  LoLPick' + (MOCK ? ' (MODE DÉMO, client simulé)' : '') + '\n');
-    console.log(`  Fenêtre PC     : ${pcUrl()}`);
-    for (const a of addrs) console.log(`  Réseau (${a.name}) : ${pairUrl(a.address)}`);
-    if (addrs[0]) {
-      console.log('\n  Scanne ce QR code avec ton téléphone (même Wi-Fi) :\n');
-      console.log(await QRCode.toString(pairUrl(addrs[0].address), { type: 'terminal', small: true }));
-    }
-    console.log('  Ctrl+C pour arrêter.\n');
-  });
+  log(`[app] LoLPick ${MOCK ? '(démo) ' : ''}en écoute sur le port ${port} — données : ${DATA_DIR}`);
+  if (APP_MODE) BACKGROUND || openWindow();
+  else printConsoleHelp();
 }
+
+async function printConsoleHelp() {
+  const addrs = lanAddresses();
+  console.log('\n  LoLPick' + (MOCK ? ' (MODE DÉMO, client simulé)' : '') + '\n');
+  console.log(`  Fenêtre PC     : ${pcUrl()}`);
+  for (const a of addrs) console.log(`  Réseau (${a.name}) : ${pairUrl(a.address)}`);
+  if (addrs[0]) {
+    console.log('\n  Scanne ce QR code avec ton téléphone (même Wi-Fi) :\n');
+    console.log(await QRCode.toString(pairUrl(addrs[0].address), { type: 'terminal', small: true }));
+  }
+  console.log('  Ctrl+C pour arrêter.\n');
+}
+
+boot();

@@ -18,13 +18,15 @@
       <div class="brand"><img src="/icon.svg" alt="" /><span>LoL<b>Pick</b></span></div>
       <div class="top-right">
         <span id="who" class="who"></span>
-        <span id="dot" class="dot" title="Connexion"></span>
-        <button id="pairBtn" class="icon-btn" hidden title="Connecter un téléphone" aria-label="Connecter un téléphone">
+        <span id="dot" class="dot" title="Connexion" data-i18n></span>
+        <button id="langBtn" class="lang-btn"></button>
+        <button id="pairBtn" class="icon-btn" hidden data-i18n title="Connecter un téléphone" aria-label="Connecter un téléphone">
           <svg viewBox="0 0 24 24"><path d="M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm0 3v13h10V5zm5 14.2a1 1 0 1 0 0 1.6 1 1 0 0 0 0-1.6z"/></svg>
         </button>
       </div>
     </header>
     <div id="banner" class="banner" hidden></div>
+    <div id="invites" class="invites" hidden></div>
     <main id="view"></main>
     <div id="sheetWrap" class="sheet-wrap" hidden>
       <div class="sheet-backdrop" data-act="closeSheet"></div>

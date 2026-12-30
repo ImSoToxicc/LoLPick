@@ -21,11 +21,15 @@ function detachedSpawn(exe, args, opts = {}) {
 // scratch, but if it was already running in the background (common after closing League) it only
 // opens its window and waits for a click on "Play". So we watch its local API and, if League
 // has not started, request the launch ourselves (same as the "Play" button).
-export function launchLeague({ log = console.log } = {}) {
+// onNote: what the player should know while waiting; onFail: launch given up, with the reason.
+export function launchLeague({ log = console.log, onNote = () => {}, onFail = () => {} } = {}) {
   const exe = findRiotClient();
   if (!exe) throw new Error('Riot Client introuvable sur ce PC');
   detachedSpawn(exe, ['--launch-product=league_of_legends', '--launch-patchline=live'], { cwd: path.dirname(exe) });
-  ensureLeagueStarts(log).catch((e) => log(`[app] lancement via le Riot Client : ${e.message}`));
+  ensureLeagueStarts({ log, onNote, onFail }).catch((e) => {
+    log(`[app] lancement via le Riot Client : ${e.message}`);
+    onFail('Le lancement a échoué. Regarde sur le PC, ou réessaie.');
+  });
 }
 
 const RC_LOCKFILE = path.join(
@@ -46,6 +50,7 @@ function rcRequest(method, urlPath, timeout = 3000) {
   } catch {
     return Promise.resolve({ status: 0, data: null });
   }
+  if (!Number(port) || !pass) return Promise.resolve({ status: 0, data: null }); // file being written
   return new Promise((resolve) => {
     const req = https.request(
       {
@@ -91,8 +96,10 @@ function leagueProcessRunning() {
   });
 }
 
+const SIGN_IN = 'Le Riot Client attend ta connexion : identifie-toi sur le PC.';
+
 let ensuring = false;
-async function ensureLeagueStarts(log) {
+async function ensureLeagueStarts({ log, onNote, onFail }) {
   if (ensuring) return;
   ensuring = true;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -101,10 +108,12 @@ async function ensureLeagueStarts(log) {
   const DEADLINE_MS = 180000;
   const GRACE_MS = 4000; // given to the Riot Client to launch League by itself once ready
   const RETRY_MS = 20000; // second attempt if the first one launched nothing
+  const SIGN_IN_MS = 25000; // not signed in after that long: the player has to do it
   try {
     let readySince = 0;
     let attempts = 0;
     let lastAttempt = 0;
+    let signedOutSince = 0;
     let seen = 'injoignable'; // last state seen, to explain a failure
     for (const deadline = Date.now() + DEADLINE_MS; Date.now() < deadline; await sleep(1500)) {
       if (await leagueProcessRunning()) return; // League is starting (on its own or after our request)
@@ -112,11 +121,17 @@ async function ensureLeagueStarts(log) {
       // with the player signed in, /rso-auth/v1/authorization answers 200.
       const auth = await rcRequest('GET', '/rso-auth/v1/authorization');
       if (auth.status !== 200) {
-        if (auth.status > 0) seen = 'non connecté (écran de connexion ?)';
+        if (auth.status > 0) {
+          seen = 'non connecté (écran de connexion ?)';
+          signedOutSince ||= Date.now();
+          if (Date.now() - signedOutSince > SIGN_IN_MS) onNote(SIGN_IN);
+        }
         readySince = 0;
         continue;
       }
+      if (seen !== 'connecté') onNote('');
       seen = 'connecté';
+      signedOutSince = 0;
       if (!readySince) readySince = Date.now();
       if (Date.now() - readySince < GRACE_MS) continue;
       if (attempts >= 2 || (attempts && Date.now() - lastAttempt < RETRY_MS)) continue;
@@ -129,6 +144,13 @@ async function ensureLeagueStarts(log) {
       if (ok) return;
     }
     log(`[app] League ne s’est pas lancé en ${DEADLINE_MS / 1000} s — Riot Client ${seen}`);
+    onFail(
+      seen === 'injoignable'
+        ? 'Le Riot Client ne répond pas. Regarde sur le PC, ou réessaie.'
+        : seen === 'connecté'
+          ? 'Le Riot Client n’a pas lancé League (mise à jour en cours ?). Regarde sur le PC, ou réessaie.'
+          : SIGN_IN,
+    );
   } finally {
     ensuring = false;
   }

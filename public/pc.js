@@ -1,5 +1,9 @@
 // LoLPick's PC window: League client state, launch button, QR code for the phone.
+import { t, translatePage, setupLangButton } from './i18n.js';
+
 const $ = (s) => document.querySelector(s);
+translatePage();
+setupLangButton($('#langBtn'));
 
 // Frameless window (LoLPick's WebView2 host): the title bar is drawn here and drives the window
 // through window.ipc. With the fallback browser, Windows keeps its native title bar.
@@ -55,6 +59,7 @@ function toast(msg, kind = '') {
 }
 
 let linkOk = false;
+let fixedName;
 function render(s) {
   const dot = $('#lolDot');
   const app = s?.app || {};
@@ -65,7 +70,7 @@ function render(s) {
   } else if (s.connected) {
     title = 'Connecté';
     cls = 'ok';
-    sub = [s.me?.gameName && `${s.me.gameName}${s.me.tagLine ? ' #' + s.me.tagLine : ''}`, PHASES[s.phase] || s.phase].filter(Boolean).join(' · ');
+    sub = [s.me?.gameName && `${s.me.gameName}${s.me.tagLine ? ' #' + s.me.tagLine : ''}`, PHASES[s.phase] ? t(PHASES[s.phase]) : s.phase].filter(Boolean).join(' · ');
   } else if (app.launching) {
     title = 'Lancement…';
     cls = 'wait';
@@ -76,40 +81,51 @@ function render(s) {
     sub = 'Client League non détecté';
   }
   dot.className = `dot ${cls}`;
-  $('#lolTitle').textContent = title;
-  $('#lolSub').textContent = sub;
+  $('#lolTitle').textContent = t(title);
+  $('#lolSub').textContent = s?.connected ? sub : t(sub);
 
   const btn = $('#launchBtn');
   btn.hidden = !linkOk || s.connected;
   btn.disabled = !app.canLaunch || app.launching;
-  btn.textContent = app.launching ? 'Lancement en cours…' : 'Lancer League of Legends';
+  btn.textContent = app.launching ? t('Lancement en cours…') : t('Lancer League of Legends');
   const hint = $('#launchHint');
   hint.hidden = btn.hidden;
-  hint.textContent = !app.canLaunch
-    ? 'Riot Client introuvable sur ce PC.'
-    : app.launching
-      ? 'Le client démarre…'
-      : 'Le jeu peut aussi être lancé depuis le téléphone.';
+  hint.textContent = t(
+    !app.canLaunch
+      ? 'Riot Client introuvable sur ce PC.'
+      : app.launchNote || (app.launching ? 'Le client démarre…' : 'Le jeu peut aussi être lancé depuis le téléphone.'),
+  );
+
+  // Exe only: new version, start with Windows.
+  $('#updateCard').hidden = !app.update;
+  if (app.update) $('#updateText').textContent = t('LoLPick {0} est disponible (tu as la {1}). Quitte LoLPick, puis remplace ton fichier par le nouveau.', app.update, app.version);
+  $('#autostartRow').hidden = app.autostart === undefined;
+  if (!$('#autostart').disabled) $('#autostart').checked = !!app.autostart;
+
+  // lolpick.local starts or stops leading to this PC: refresh the permanent link.
+  if (s && app.fixedName !== fixedName) {
+    fixedName = app.fixedName;
+    loadPair();
+  }
 
   const n = app.phones || 0;
   const ph = $('#phones');
   ph.className = 'phones' + (n ? ' on' : '');
   ph.innerHTML = n
-    ? `<span class="dot ok" style="width:8px;height:8px"></span>${n} téléphone${n > 1 ? 's' : ''} connecté${n > 1 ? 's' : ''}`
-    : 'Aucun téléphone connecté';
-  $('#mode').textContent = app.mock ? 'Mode démo' : '';
+    ? `<span class="dot ok" style="width:8px;height:8px"></span>${t(n > 1 ? '{0} téléphones connectés' : '{0} téléphone connecté', n)}`
+    : t('Aucun téléphone connecté');
+  $('#mode').textContent = app.mock ? t('Mode démo') : '';
 
   // Firewall: warn only if nothing proves the phone can get through (none connected).
   const fw = app.firewall;
   const fwBad = linkOk && !n && fw && (fw.status === 'blocked' || fw.status === 'missing');
   $('#fwCard').hidden = !fwBad || fwFixing;
   if (fwBad) {
-    const net = fw.network === 'Public' ? 'public' : fw.network === 'Private' ? 'privé' : fw.network === 'Domain' ? "d'entreprise" : '';
-    $('#fwText').textContent =
-      (fw.status === 'blocked'
+    const why =
+      fw.status === 'blocked'
         ? 'Le pare-feu Windows bloque LoLPick : le téléphone ne pourra pas se connecter.'
-        : `LoLPick n'est pas autorisé dans le pare-feu Windows${net ? ` pour ce réseau (${net})` : ''} : le téléphone risque de ne pas pouvoir se connecter.`) +
-      ' Windows va demander les droits administrateur.';
+        : "LoLPick n'est pas autorisé dans le pare-feu Windows : le téléphone risque de ne pas pouvoir se connecter.";
+    $('#fwText').textContent = `${t(why)} ${t('Windows va demander les droits administrateur.')}`;
   }
 }
 let fwFixing = false;
@@ -117,21 +133,21 @@ let fwFixing = false;
 $('#fwBtn').addEventListener('click', async () => {
   const btn = $('#fwBtn');
   btn.disabled = true;
-  btn.textContent = 'Confirme la demande de Windows…';
+  btn.textContent = t('Confirme la demande de Windows…');
   try {
     const r = await fetch('/api/firewall/fix', { method: 'POST' });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j.error || `Erreur ${r.status}`);
+    if (!r.ok) throw new Error(t(j.error || `Erreur ${r.status}`));
     if (j.firewall?.status === 'ok' || j.firewall?.status === 'off') {
-      toast('LoLPick est autorisé dans le pare-feu', 'ok');
+      toast(t('LoLPick est autorisé dans le pare-feu'), 'ok');
       fwFixing = true;
       $('#fwCard').hidden = true;
-    } else toast("La règle a été ajoutée mais Windows ne la voit pas encore active : réessaie ou vérifie l'antivirus.", 'error');
+    } else toast(t("La règle a été ajoutée mais Windows ne la voit pas encore active : réessaie ou vérifie l'antivirus."), 'error');
   } catch (e) {
     toast(e.message, 'error');
   } finally {
     btn.disabled = false;
-    btn.textContent = 'Autoriser LoLPick';
+    btn.textContent = t('Autoriser LoLPick');
   }
 });
 
@@ -160,9 +176,9 @@ async function loadPair() {
     const j = await (await fetch('/api/pair')).json();
     const u = j.urls?.[0];
     $('#qr').innerHTML = j.qr || '';
-    $('#url').textContent = u ? u.url : 'Aucun réseau local détecté';
+    $('#url').textContent = u ? u.url : t('Aucun réseau local détecté');
     $('#url').title = (j.urls || []).map((x) => `${x.name} : ${x.url}`).join('\n');
-    $('#fixed').textContent = j.fixed ? `Lien permanent (si l'IP change) : ${j.fixed.replace('http://', '').replace(/\/$/, '')}` : '';
+    $('#fixed').textContent = j.fixed ? t("Lien permanent (si l'IP change) : {0}", j.fixed.replace('http://', '').replace(/\/$/, '')) : '';
   } catch {
     setTimeout(loadPair, 2000);
   }
@@ -173,7 +189,7 @@ $('#launchBtn').addEventListener('click', async () => {
   try {
     const r = await fetch('/api/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'launchLeague' }) });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j.error || `Erreur ${r.status}`);
+    if (!r.ok) throw new Error(t(j.error || `Erreur ${r.status}`));
   } catch (e) {
     toast(e.message, 'error');
     $('#launchBtn').disabled = false;
@@ -191,13 +207,28 @@ $('#copy').addEventListener('click', async () => {
     document.execCommand('copy');
     ta.remove();
   }
-  toast('Lien copié', 'ok');
+  toast(t('Lien copié'), 'ok');
+});
+
+$('#updateBtn').addEventListener('click', () => fetch('/api/update/open', { method: 'POST' }).catch(() => {}));
+
+$('#autostart').addEventListener('change', async (e) => {
+  const box = e.target;
+  box.disabled = true;
+  try {
+    const r = await fetch('/api/autostart', { method: 'POST', body: JSON.stringify({ enabled: box.checked }) });
+    if (!r.ok) throw new Error(t((await r.json().catch(() => ({}))).error || `Erreur ${r.status}`));
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+  box.disabled = false;
+  render(last); // what Windows really recorded
 });
 
 $('#quit').addEventListener('click', async () => {
   await fetch('/api/quit', { method: 'POST' }).catch(() => {});
   window.close();
-  document.body.innerHTML = '<div class="splash"><h1>LoLPick est arrêté</h1><p>Tu peux fermer cette fenêtre.</p></div>';
+  document.body.innerHTML = '<div class="splash"><h1>' + t('LoLPick est arrêté') + '</h1><p>' + t('Tu peux fermer cette fenêtre.') + '</p></div>';
 });
 
 render(null);
