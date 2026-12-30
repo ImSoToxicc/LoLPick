@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import net from 'node:net';
 import path from 'node:path';
+import zlib from 'node:zlib';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import * as sea from 'node:sea';
 import QRCode from 'qrcode';
@@ -115,6 +117,24 @@ function send(res, status, body, headers = {}) {
   res.end(buf);
 }
 
+// Text sent to every page (interface files, champion list): compressed once, and a browser that
+// already has this exact content only gets a "304 Not Modified".
+function prepare(data, type) {
+  return {
+    data,
+    gzip: /text|json|svg/.test(type) ? zlib.gzipSync(data) : null,
+    headers: { 'Content-Type': type, 'Cache-Control': 'no-cache', ETag: `"${crypto.createHash('sha256').update(data).digest('base64url').slice(0, 22)}"`, Vary: 'Accept-Encoding' },
+  };
+}
+function sendPrepared(req, res, { data, gzip, headers }) {
+  if (req.headers['if-none-match']?.includes(headers.ETag)) {
+    res.writeHead(304, headers);
+    return res.end();
+  }
+  if (gzip && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) return send(res, 200, gzip, { ...headers, 'Content-Encoding': 'gzip' });
+  return send(res, 200, data, headers);
+}
+
 function readBody(req, limit = 16 * 1024) {
   return new Promise((resolve, reject) => {
     let size = 0;
@@ -181,17 +201,16 @@ function lanAddresses() {
 
 const pairUrl = (address) => `http://${address}:${port}/`;
 
-// Interface files: embedded in the exe, or read from public/ in development.
+// Interface files: embedded in the exe (prepared once), or read from public/ in development (each
+// time, to see the changes).
+const publicFiles = new Map();
 async function readPublic(rel) {
-  if (IS_SEA) {
-    try {
-      return Buffer.from(sea.getAsset(`public/${rel}`));
-    } catch {
-      return null;
-    }
-  }
+  if (publicFiles.has(rel)) return publicFiles.get(rel);
   try {
-    return await fs.promises.readFile(path.join(PUBLIC_DIR, rel));
+    const data = IS_SEA ? Buffer.from(sea.getAsset(`public/${rel}`)) : await fs.promises.readFile(path.join(PUBLIC_DIR, rel));
+    const file = prepare(data, MIME[path.extname(rel)] || 'application/octet-stream');
+    if (IS_SEA) publicFiles.set(rel, file);
+    return file;
   } catch {
     return null;
   }
@@ -611,6 +630,7 @@ function start(server, portErrors) {
   updateTip(store.snapshot());
 
   // --- Router ------------------------------------------------------------------------------
+  let staticData = null; // champions, spells and queues, prepared for the current version
   async function handle(req, res) {
     if (!isLanAddress(req.socket.remoteAddress)) return send(res, 403, { error: 'réservé au réseau local' });
     if (!hostAllowed(req)) return send(res, 421, 'Nom d’hôte non autorisé');
@@ -641,14 +661,17 @@ function start(server, portErrors) {
     if (req.method === 'GET' && !p.startsWith('/api/') && !p.startsWith('/asset/')) {
       const rel = p === '/' ? 'index.html' : p.slice(1);
       if (!/^[\w\-.]+$/.test(rel)) return send(res, 404, 'introuvable');
-      const data = await readPublic(rel);
-      if (!data) return send(res, 404, 'introuvable');
-      return send(res, 200, data, { 'Content-Type': MIME[path.extname(rel)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+      const file = await readPublic(rel);
+      return file ? sendPrepared(req, res, file) : send(res, 404, 'introuvable');
     }
 
     if (p === '/api/state' && req.method === 'GET') return send(res, 200, store.snapshot());
 
-    if (p === '/api/static' && req.method === 'GET') return send(res, 200, { ...store.static, version: store.s.staticVersion });
+    if (p === '/api/static' && req.method === 'GET') {
+      const version = store.s.staticVersion;
+      if (staticData?.version !== version) staticData = { version, file: prepare(Buffer.from(JSON.stringify({ ...store.static, version })), MIME['.json']) };
+      return sendPrepared(req, res, staticData.file);
+    }
 
     if (p === '/api/events' && req.method === 'GET') {
       // Cap far above normal use: a device on the network cannot exhaust the memory.

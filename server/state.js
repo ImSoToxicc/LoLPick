@@ -31,6 +31,7 @@ const PHASE_RESOURCES = {
 // Bigger or rarely changing resources: loaded when the phase starts and on events, then only every
 // 10 s as a safety net.
 const SLOW_RESOURCES = { ChampSelect: ['skins', 'runes', 'ongoing'] };
+const SLOW_EVERY = 5; // polls
 
 // Swaps between allies: kind -> [list in the champion select session, name in the API paths].
 // Names used by the client's own interface (rcp-fe-lol-champ-select, client 26.x).
@@ -128,9 +129,12 @@ export class StateStore extends EventEmitter {
 
   _poll() {
     if (!this.lcu.connected) return;
+    const slow = ++this.polls % SLOW_EVERY === 0;
+    // During the game nothing changes until its end, which the client announces: leave the PC alone.
+    if (this.s.phase === 'InProgress' && !slow) return;
     this.refresh('phase', ...(PHASE_RESOURCES[this.s.phase] || []));
     if (!this.s.me) this.refresh('me');
-    if (++this.polls % 5 === 0) this.refresh('invites', ...(SLOW_RESOURCES[this.s.phase] || []));
+    if (slow) this.refresh('invites', ...(SLOW_RESOURCES[this.s.phase] || []));
     // Right after the client starts, some services (queues, spells) answer empty:
     // reload while something is missing, at most every 10 s.
     const st = this.static;
@@ -147,7 +151,13 @@ export class StateStore extends EventEmitter {
       this.flushTimer = null;
       const list = [...this.pending];
       this.pending.clear();
-      for (const n of list) this._fetch(n).catch((e) => this._failed(n, e));
+      // Two resources of the same reload that need the same address share a single request.
+      const requests = new Map();
+      const get = (p) => {
+        if (!requests.has(p)) requests.set(p, this._get(p));
+        return requests.get(p);
+      };
+      for (const n of list) this._fetch(n, get).catch((e) => this._failed(n, e));
     }, 40);
   }
 
@@ -176,10 +186,10 @@ export class StateStore extends EventEmitter {
   // (Two concurrent reads of the session could cross: the older one arrived after the newer
   // one and displayed a stale state again, e.g. a cancelled hover.) Reads overtaken but not yet
   // replaced do count: with a slow client, waiting for the latest one would never end.
-  async _fetch(name) {
+  async _fetch(name, get) {
     if (!this.lcu.connected) return;
     const mySeq = (this.started[name] = (this.started[name] || 0) + 1);
-    const result = await this._read(name);
+    const result = await this._read(name, get);
     if (result === undefined || mySeq < (this.applied[name] || 0) || !this.lcu.connected) return;
     this.applied[name] = mySeq;
     delete this.failures[name];
@@ -208,7 +218,7 @@ export class StateStore extends EventEmitter {
   }
 
   // Reads a resource and returns the [key, value] pairs to apply (undefined: nothing to do).
-  async _read(name) {
+  async _read(name, get) {
     switch (name) {
       case 'phase':
         return [['phase', (await this._get('/lol-gameflow/v1/gameflow-phase')) || 'None']];
@@ -248,12 +258,11 @@ export class StateStore extends EventEmitter {
       case 'session':
         return [['session', this._trimSession(await this._get('/lol-champ-select/v1/session'))]];
       case 'pickable': {
-        const ids = (await this._get('/lol-champ-select/v1/pickable-champion-ids')) || [];
-        const g = await this._get('/lol-gameflow/v1/session');
-        return [['pickable', g?.gameData?.queue?.isRanked ? await this._ownedOnly(ids) : ids]];
+        const [ids, g] = await Promise.all([get('/lol-champ-select/v1/pickable-champion-ids'), get('/lol-gameflow/v1/session')]);
+        return [['pickable', g?.gameData?.queue?.isRanked ? await this._ownedOnly(ids || []) : ids || []]];
       }
       case 'gameflow': {
-        const g = await this._get('/lol-gameflow/v1/session');
+        const g = await get('/lol-gameflow/v1/session');
         const q = g?.gameData?.queue;
         const mine = (g?.gameData?.playerChampionSelections || []).find((p) => this.myPuuid && p.puuid === this.myPuuid);
         return [['gameflow', g && { queueId: q?.id, gameMode: q?.gameMode || g.map?.gameMode, mapId: g.map?.id, myChampionId: mine?.championId || 0 }]];

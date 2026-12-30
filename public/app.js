@@ -69,6 +69,11 @@ function fmt(sec) {
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 }
 
+// For the clocks: touching the page only when the text really changes.
+function setText(el, text) {
+  if (el.textContent !== text) el.textContent = text;
+}
+
 const elapsed = () => (performance.now() - receivedAt) / 1000;
 
 // Replace a container's HTML only if it changed (avoids flickering images).
@@ -392,7 +397,7 @@ screens.queue = {
   tick() {
     const t = (S?.search?.timeInQueue || 0) + elapsed();
     const el = $('#qTime');
-    if (el) el.textContent = fmt(t);
+    if (el) setText(el, fmt(t));
   },
 };
 
@@ -425,7 +430,7 @@ screens.ready = {
     const left = Math.max(0, RC_TOTAL - ((S?.search?.readyCheck?.timer || 0) + elapsed()));
     const num = $('#rcNum');
     if (!num) return;
-    num.textContent = Math.ceil(left);
+    setText(num, String(Math.ceil(left)));
     $('#rcFg').setAttribute('stroke-dashoffset', String(276.5 * (1 - left / RC_TOTAL)));
   },
 };
@@ -696,9 +701,9 @@ screens.cs = {
     const t = S?.session?.timer;
     const el = $('#csTimer');
     if (!t || !el) return;
-    if (t.isInfinite) { el.textContent = '∞'; return; }
+    if (t.isInfinite) return setText(el, '∞');
     const left = Math.max(0, t.timeLeft / 1000 - elapsed());
-    el.textContent = Math.ceil(left);
+    setText(el, String(Math.ceil(left)));
     el.classList.toggle('low', left <= 5);
     const ratio = t.total ? Math.min(1, left / (t.total / 1000)) : 0;
     $('#csBar').style.transform = `scaleX(${ratio})`;

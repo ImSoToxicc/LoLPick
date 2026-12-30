@@ -181,7 +181,7 @@ details.more .queue-grid { margin-top: 8px; }
 .cs-timer { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--gold2); line-height: 1; }
 .cs-timer.low { color: var(--enemy); }
 .cs-bar { height: 4px; background: rgba(255, 255, 255, 0.08); border-radius: 4px; overflow: hidden; margin: 8px 0 8px; }
-.cs-bar i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, var(--teal), var(--gold)); transform-origin: left; transition: transform 0.25s linear; }
+.cs-bar i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, var(--teal), var(--gold)); transform-origin: left; } /* no transition: it would redraw the page 60 times a second */
 .cs-status { font-size: 15px; font-weight: 600; }
 .cs-status.mine { color: var(--teal); animation: pulse 1.2s ease-in-out infinite; }
 .cs-status.mine.is-ban { color: var(--enemy); }
