@@ -1,4 +1,4 @@
-# Builds LoLPick.exe on every push to main. For a version tag it also attests where the file comes
+# Builds and tests LoLPick.exe on every push to main. For a version tag it also attests where the file comes
 # from and publishes the release: what people download is what this file builds, not a file
 # compiled on a personal computer.
 name: release
@@ -33,6 +33,10 @@ jobs:
 
       - run: npm ci
       - run: npm run build
+      # On the exe that is about to be published: a failure stops everything here.
+      - run: npm test
+        env:
+          LOLPICK_EXE: dist/LoLPick.exe
 
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         if: github.ref_type == 'tag'

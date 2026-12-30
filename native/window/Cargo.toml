@@ -2,13 +2,26 @@
 name = "lolpick-window"
 version = "1.0.0"
 edition = "2021"
-description = "Frameless (WebView2) window of LoLPick, with a custom title bar"
+description = "Frameless (WebView2) window and notification area icon of LoLPick"
 publish = false
 
 [dependencies]
 # Tauri's building blocks: native window (tao) + WebView2 (wry).
 tao = { version = "0.35", default-features = false, features = ["rwh_06"] }
 wry = { version = "0.55", default-features = false, features = ["os-webview"] }
+# Notification area icon: direct Windows calls (same version as the one wry uses).
+windows = { version = "0.61", features = [
+    "Data_Xml_Dom",
+    "UI_Notifications",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Registry",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [profile.release]
 opt-level = "z"

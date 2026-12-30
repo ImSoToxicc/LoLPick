@@ -1041,6 +1041,7 @@ name = "lolpick-window"
 version = "1.0.0"
 dependencies = [
  "tao",
+ "windows",
  "wry",
 ]
 

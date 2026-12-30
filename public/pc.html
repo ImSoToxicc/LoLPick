@@ -61,6 +61,7 @@
       .new h2 { color: var(--teal); }
       .new p { margin: 0 0 10px; font-size: 13px; }
       .new .btn { min-height: 42px; font-size: 13px; }
+      .new .link { display: block; margin: 8px auto 0; background: none; color: var(--muted); font-size: 12px; text-decoration: underline; }
       .check { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12.5px; color: var(--muted); cursor: pointer; }
       .check input { width: 16px; height: 16px; accent-color: var(--gold); flex: none; margin: 0; }
       .foot span { flex: 1; }
@@ -88,7 +89,8 @@
       <section class="card new" id="updateCard" hidden>
         <h2 data-i18n>Nouvelle version</h2>
         <p id="updateText"></p>
-        <button class="btn primary block" id="updateBtn" data-i18n>Ouvrir la page de téléchargement</button>
+        <button class="btn primary block" id="updateBtn"></button>
+        <button class="link" id="updatePage" data-i18n>Voir la page de téléchargement</button>
       </section>
 
       <section class="card">

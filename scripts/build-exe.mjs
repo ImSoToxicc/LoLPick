@@ -38,12 +38,13 @@ await build({
   logLevel: 'warning',
 });
 
-step('Frameless window (native/window, Rust)');
+step('Window and notification area icon (native/window, Rust)');
 const HOST = path.join(ROOT, 'native', 'window', 'target', 'release', 'lolpick-window.exe');
+// crt-static: the C runtime is included, a PC without the "Visual C++ Redistributable" works too.
 // Rust panic messages contain source paths: without these remappings the published exe would
 // carry the Windows account name of whoever built it.
 const cargoHome = process.env.CARGO_HOME || path.join(os.homedir(), '.cargo');
-const rustflags = [`--remap-path-prefix=${cargoHome}=cargo`, `--remap-path-prefix=${ROOT}=lolpick`].join('\x1f');
+const rustflags = ['-Ctarget-feature=+crt-static', `--remap-path-prefix=${cargoHome}=cargo`, `--remap-path-prefix=${ROOT}=lolpick`].join('\x1f');
 try {
   execFileSync('cargo', ['build', '--release', '--locked', '--quiet'], {
     cwd: path.join(ROOT, 'native', 'window'),
@@ -51,10 +52,10 @@ try {
     env: { ...process.env, CARGO_ENCODED_RUSTFLAGS: rustflags },
   });
 } catch (e) {
-  if (process.env.CI) throw e; // a release must never ship without its window
+  if (process.env.CI) throw e; // a release must never ship without its window and icon
   console.warn(`  cargo missing or failed (${e.message.split('\n')[0]})`);
 }
-if (!fs.existsSync(HOST)) console.warn('  window host missing: the exe will open its window in a browser.');
+if (!fs.existsSync(HOST)) console.warn('  native program missing: no icon, and the window opens in a browser.');
 
 step('SEA blob (embedded interface)');
 const assets = {};

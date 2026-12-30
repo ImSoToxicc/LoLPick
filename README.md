@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ImSoToxicc/LoLPick/releases/latest"><img src="https://img.shields.io/badge/version-v1.6.0-0ac8b9" alt="Version"></a>
+  <a href="https://github.com/ImSoToxicc/LoLPick/releases/latest"><img src="https://img.shields.io/badge/version-v1.7.0-0ac8b9" alt="Version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/open%20source-MIT-0b1220" alt="Open source, MIT licence"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0b1220" alt="Windows 10 and 11">
   <img src="https://img.shields.io/badge/install-none-0b1220" alt="No installation">
@@ -57,7 +57,8 @@
 | 🔎 | **Start or cancel the queue**, with the timer and the estimated wait |
 | ✅ | **Accept the game**: a beep (and a vibration on Android) warns you, and LoLPick keeps the phone screen on while you queue |
 | 🚫 | **Ban** any champion that is not banned yet |
-| 🔒 | **Pick your champion**: search by name, **filter by position**, only playable champions are offered. Long press to pin a favourite |
+| 🔒 | **Pick your champion**: search by name, **filter by position**, only playable champions are offered |
+| ⭐ | **Favourites per role** and **usual bans**: long press on a champion, it stays at the top of the list whenever you get that role. Kept on the PC, shared by all your phones |
 | 👀 | **Follow the whole champion select** live: bans, picks of both teams, allies' intents, timer |
 | 🔄 | **Swap** pick order, role or champion with an ally: ask, accept or decline |
 | 🎨 | Choose your **rune page** and your **skin** (chromas included) |
@@ -84,7 +85,7 @@ Closing the window does not stop LoLPick: it stays in the notification area next
 
 ## 🔍 Open source, and you can check it
 
-**Everything is in this repository.** No account, no ads, no telemetry. LoLPick talks to the League and Riot clients on your PC and to the devices of your local network. Its code makes **one Internet request**: twice a day, it reads the number of the latest version [on GitHub](server/update.js) to tell you when there is a new one. It sends nothing about you and downloads nothing; set `"checkUpdates": false` in `%LOCALAPPDATA%\LoLPick\config.json` to turn it off.
+**Everything is in this repository.** No account, no ads, no telemetry. LoLPick talks to the League and Riot clients on your PC and to the devices of your local network. On the Internet, its code only talks [to GitHub](server/update.js): twice a day it reads which version is the latest, and it downloads it **only if you click *Update***. It sends nothing about you; set `"checkUpdates": false` in `%LOCALAPPDATA%\LoLPick\config.json` to turn it off.
 
 **The download is built from this code, in public.** Releases are not compiled on someone's computer: [GitHub Actions](.github/workflows/release.yml) builds `LoLPick.exe` from the tagged source and signs a [build provenance attestation](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations). With the [GitHub CLI](https://cli.github.com), you can verify that the file you downloaded really comes from here:
 
@@ -101,10 +102,10 @@ The exe is **not code-signed** (a certificate is expensive), so Windows SmartScr
 | | |
 | --- | --- |
 | Reads | the League client's `lockfile` or command line (to get the port and password of its local API), the Riot Client metadata (install folders) |
-| Talks to | the League and Riot clients on `127.0.0.1`, and `api.github.com` (number of the latest version) |
+| Talks to | the League and Riot clients on `127.0.0.1`, and GitHub (latest version; its download only if you click *Update*) |
 | Listens on | port 8787 (or another one if it is taken or reserved by Windows) for your local network, and mDNS for `lolpick.local` |
-| Writes | `%LOCALAPPDATA%\LoLPick` (settings, log, its own helper files) and the registry key `HKCU\Software\Classes\AppUserModelId\LoLPick` (notification name and icon). Only if you tick the box: the value `LoLPick` in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (start with Windows) |
-| Runs | PowerShell (notification icon, firewall check), the Riot Client (only when you ask to launch League), a WebView2 window |
+| Writes | `%LOCALAPPDATA%\LoLPick` (settings, favourites, log, its own helper files) and the registry key `HKCU\Software\Classes\AppUserModelId\LoLPick` (notification name and icon). Only if you tick the box: the value `LoLPick` in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (start with Windows) |
+| Runs | its own native program (window and notification icon), PowerShell (firewall check, and finding League when it is installed in an unusual place), the Riot Client (only when you ask to launch League) |
 | Needs administrator | only if you click *Allow LoLPick* to fix a Windows Firewall rule |
 
 It does not read or modify the game's memory or files.
@@ -147,7 +148,7 @@ Some antivirus products distrust any unknown program that listens on the network
 <details>
 <summary><b>Updating, and why ~90 MB?</b></summary>
 
-The PC window tells you when a new version is out. Quit LoLPick (right-click its icon), replace the old `LoLPick.exe` with the [latest one](https://github.com/ImSoToxicc/LoLPick/releases/latest), start it again. Your settings are kept. The size is almost entirely the Node.js engine embedded in the file, so that there is nothing else to install.
+The PC window tells you when a new version is out: click *Update*. LoLPick downloads it from this repository, checks its SHA-256, replaces its own file and restarts; if the new version does not start, the previous one comes back by itself. It never restarts during a ready check or champion select. Version 1.6.0 and older do not have this button: quit LoLPick (right-click its icon) and replace the file with the [latest one](https://github.com/ImSoToxicc/LoLPick/releases/latest). Your settings are kept. The size is almost entirely the Node.js engine embedded in the file, so that there is nothing else to install.
 
 </details>
 
@@ -159,7 +160,7 @@ The PC window tells you when a new version is out. Quit LoLPick (right-click its
 
 ## 🧑‍💻 Build from source
 
-Needs Windows, [Node.js](https://nodejs.org) 24 and [Rust](https://rustup.rs) (for the native window; without it the exe falls back to a browser window).
+Needs Windows, [Node.js](https://nodejs.org) 24 and [Rust](https://rustup.rs) (for the native window and the notification icon; without it the exe has no icon and opens its window in a browser).
 
 ```bash
 npm ci
@@ -167,6 +168,7 @@ npm run demo     # simulated client (queue, ready check, champion select with bo
 npm start        # real client, in a console
 npm run app      # like the exe: PC window + notification icon
 npm run build    # -> dist/LoLPick.exe
+npm test         # automatic tests, with a simulated client
 ```
 
 | Path | Role |
@@ -178,13 +180,15 @@ npm run build    # -> dist/LoLPick.exe
 | `server/launcher.js` | launches League through the Riot Client, opens the PC window |
 | `server/lan.js`, `mdns.js` | local network checks, `lolpick.local` |
 | `server/firewall.js`, `tray.js`, `autostart.js`, `winpaths.js` | Windows Firewall, notification icon, start with Windows, Windows/Riot paths |
-| `server/update.js` | new version notice |
+| `server/favorites.js` | favourite champions per role, usual bans |
+| `server/update.js` | new version notice, one-click update |
 | `server/mock.js` | simulated client for demo mode |
 | `public/` | phone interface (`app.js`) and PC window (`pc.js`), French and English texts (`i18n.js`), no framework |
-| `native/window/` | frameless WebView2 window in Rust (tao + wry) |
+| `native/window/` | native program in Rust: frameless WebView2 window (tao + wry), notification icon |
+| `test/` | automatic tests: state, actions, security, updates, translations, whole game in demo mode, built exe |
 | `scripts/` | exe build and release |
 
-**Releasing** (maintainer): bump `version` in `package.json`, update the version badge in both READMEs, commit, push, then `npm run release -- notes.md`. The script checks the repository, pushes the tag, waits for GitHub Actions to build and publish, then checks the public download.
+**Releasing** (maintainer): bump `version` in `package.json`, update the version badge in both READMEs, commit, push, then `npm run release -- notes.md`. The script checks the repository, pushes the tag, waits for GitHub Actions to build, test and publish (a failed test publishes nothing), then checks the public download.
 
 ## 📄 Licence and credits
 

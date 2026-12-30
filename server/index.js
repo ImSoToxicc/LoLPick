@@ -20,7 +20,8 @@ import { startTray } from './tray.js';
 import { checkFirewall, fixFirewall } from './firewall.js';
 import { startMdns, MDNS_NAME } from './mdns.js';
 import { lanInterfaces, isLanAddress } from './lan.js';
-import { watchUpdates, RELEASE_PAGE } from './update.js';
+import { watchUpdates, downloadUpdate, swapIn, swapBack, cleanUpdate, RELEASE_PAGE } from './update.js';
+import { Favorites } from './favorites.js';
 import { autostartEnabled, setAutostart, refreshAutostart } from './autostart.js';
 import { EXPLORER } from './winpaths.js';
 import pkg from '../package.json' with { type: 'json' };
@@ -234,9 +235,9 @@ function probe(p) {
 // 127.0.0.1 rather than localhost: localhost may try ::1 (IPv6) first, where LoLPick does not listen.
 const pcUrl = () => `http://127.0.0.1:${port}/pc.html`;
 
-// --- PC window -------------------------------------------------------------------------
-// Preferably the frameless window (native/window, WebView2) embedded in the exe;
-// otherwise (no WebView2, host not found) a browser in "app" mode.
+// --- PC window and icon ------------------------------------------------------------------
+// Both come from the native program (native/window) embedded in the exe. Without WebView2 the
+// window opens in a browser in "app" mode instead.
 const BIN_DIR = path.join(DATA_DIR, 'bin');
 
 // Writes a file embedded in the exe to the data folder, if it changed.
@@ -244,6 +245,9 @@ function extractAsset(name, dest) {
   const data = Buffer.from(sea.getAsset(name));
   try {
     if (fs.readFileSync(dest).equals(data)) return dest;
+    // Another version may still be running from this file: Windows then refuses to overwrite it, but
+    // not to move it aside.
+    fs.renameSync(dest, `${dest}.old`);
   } catch {
     /* not there yet */
   }
@@ -252,7 +256,7 @@ function extractAsset(name, dest) {
   return dest;
 }
 
-function windowHost() {
+function nativeHost() {
   try {
     if (IS_SEA) {
       return {
@@ -263,7 +267,7 @@ function windowHost() {
     const exe = path.join(ROOT, 'native', 'window', 'target', 'release', 'lolpick-window.exe');
     return fs.existsSync(exe) ? { exe, icon: path.join(ROOT, 'assets', 'icon.ico') } : null;
   } catch (e) {
-    log(`[fenêtre] hôte indisponible : ${e.message}`);
+    log(`[app] programme natif indisponible : ${e.message}`);
     return null;
   }
 }
@@ -273,7 +277,7 @@ let hostProc = null;
 let hostBroken = false;
 
 function openWindow() {
-  const host = !hostBroken && windowHost();
+  const host = !hostBroken && nativeHost();
   if (!host) {
     windowIsApp = openAppWindow(pcUrl(), path.join(DATA_DIR, 'window'));
     return;
@@ -376,6 +380,7 @@ function openLog() {
 
 function start(server, portErrors) {
   openLog();
+  fs.rmSync(path.join(DATA_DIR, 'tray.ps1'), { force: true }); // icon script of the versions up to 1.6
   portErrors.forEach((e) => log(`[app] ${e}`));
   const lcu = MOCK ? new MockLcu({ log }) : new LcuClient({ log });
   const store = new StateStore(lcu, { log });
@@ -431,18 +436,26 @@ function start(server, portErrors) {
   });
   store.setApp({ version: pkg.version });
 
+  const favorites = new Favorites(MOCK ? null : path.join(DATA_DIR, 'favorites.json'));
+  store.setApp({ favorites: favorites.lists });
+
   // --- New version, start with Windows (the exe only: they make no sense for a source checkout) ---
+  let release = null; // newer than this one
+  let updating = false;
+  if (IS_SEA) setTimeout(() => updating || cleanUpdate(process.execPath), 8000);
   if (IS_SEA && config.checkUpdates) {
     let announced = null;
     watchUpdates({
       current: pkg.version,
       log,
-      onUpdate: (version) => {
+      onUpdate: (latest) => {
+        release = latest;
+        const { version } = latest;
         store.setApp({ update: version });
         if (announced === version) return;
         announced = version;
         log(`[maj] version ${version} disponible`);
-        tray?.balloon(tr(`LoLPick ${version} est disponible`, `LoLPick ${version} is available`), tr('Ouvre la fenêtre de LoLPick pour la télécharger.', 'Open the LoLPick window to download it.'));
+        tray?.balloon(tr(`LoLPick ${version} est disponible`, `LoLPick ${version} is available`), tr('Ouvre la fenêtre de LoLPick pour l’installer.', 'Open the LoLPick window to install it.'));
       },
     });
   }
@@ -524,7 +537,7 @@ function start(server, portErrors) {
     clearTimeout(quitTimer);
     if (n > 0) return;
     // Window closed (delayed, so that a page reload does not count): LoLPick stays in the
-    // notification area; without a tray icon (no PowerShell), it quits.
+    // notification area; without an icon there, it quits.
     quitTimer = setTimeout(() => {
       if (tray?.alive) {
         if (!hiddenNotified) {
@@ -576,47 +589,104 @@ function start(server, portErrors) {
   }
 
   // "Reload": restarts the whole process (new connection to the client, new window).
-  function restartApp() {
+  // onStarted: what to do with the new process, otherwise this one simply ends.
+  function restartApp(onStarted = () => process.exit(0)) {
     log('[app] rechargement');
+    pcSeen = false; // the window closing is not the player quitting
+    clearTimeout(quitTimer);
     closePcWindows();
     closeHostWindow();
     tray?.stop();
-    const args = process.argv.slice(1).filter((a) => a !== process.execPath && a !== '--background');
     setTimeout(() => {
       server.closeAllConnections?.();
-      server.close(() => {
-        spawn(process.execPath, args, { detached: true, stdio: 'ignore', cwd: process.cwd() }).unref();
-        process.exit(0);
-      });
+      server.close(() => onStarted(startAgain()));
     }, 400);
+  }
+  function startAgain() {
+    const args = process.argv.slice(1).filter((a) => a !== process.execPath && a !== '--background');
+    const child = spawn(process.execPath, args, { detached: true, stdio: 'ignore', cwd: process.cwd() });
+    child.on('error', (e) => log(`[app] ${e.message}`));
+    child.unref();
+    return child;
+  }
+
+  // One-click update: download, check, swap the files, restart. This version only leaves once the new
+  // one answers; if it does not, it takes its place back.
+  async function installUpdate() {
+    if (updating || !release) return;
+    updating = true;
+    const exe = process.execPath;
+    try {
+      log(`[maj] téléchargement de la version ${release.version}`);
+      store.setApp({ updating: 0, updateError: undefined });
+      const file = await downloadUpdate(release, exe, (percent) => store.setApp({ updating: percent }));
+      // Never while the phone may be needed at any second.
+      while (['ReadyCheck', 'ChampSelect'].includes(store.s.phase)) await new Promise((r) => setTimeout(r, 2000));
+      swapIn(file, exe);
+    } catch (e) {
+      log(`[maj] échec : ${e.message}`);
+      const readOnly = ['EPERM', 'EACCES', 'EROFS'].includes(e.code);
+      store.setApp({ updating: undefined, updateError: readOnly ? 'LoLPick ne peut pas se remplacer dans ce dossier : télécharge la nouvelle version à la main.' : 'La mise à jour a échoué. Réessaie, ou télécharge-la à la main.' });
+      updating = false;
+      return;
+    }
+    log('[maj] vérifiée et installée, redémarrage');
+    restartApp(async (child) => {
+      let failed = false;
+      child.on('error', () => (failed = true));
+      child.on('exit', () => (failed = true));
+      for (const deadline = Date.now() + 30000; !failed && Date.now() < deadline; await new Promise((r) => setTimeout(r, 300))) {
+        if ((await Promise.all(PORTS.map(probe))).includes('lolpick')) process.exit(0);
+      }
+      log('[maj] la nouvelle version ne démarre pas : retour à la précédente');
+      child.kill();
+      await new Promise((r) => setTimeout(r, 1000));
+      try {
+        swapBack(exe);
+      } catch (e) {
+        log(`[maj] ${e.message}`);
+      }
+      startAgain();
+      process.exit(0);
+    });
   }
 
   // --- Notification area icon (app mode) ---------------------------------------------------
-  // Restarted automatically (3 times at most) if PowerShell disappears unexpectedly:
-  // without the icon, closing the window would stop LoLPick.
+  // Restarted automatically (3 times at most) if it disappears unexpectedly: without the icon,
+  // closing the window would stop LoLPick.
   let trayRestarts = 0;
-  const createTray = () =>
-    startTray({
-        // A real .ico file (extracted from the exe), also used by the notifications.
-        iconPath: windowHost()?.icon || (IS_SEA ? process.execPath : path.join(ROOT, 'assets', 'icon.ico')),
-        scriptDir: DATA_DIR,
-        labels: { open: tr('Ouvrir LoLPick', 'Open LoLPick'), reload: tr('Recharger', 'Reload'), quit: tr('Quitter LoLPick', 'Quit LoLPick') },
-        log,
-        onCommand: (cmd) => {
-          if (cmd === 'open') showWindow();
-          else if (cmd === 'reload') restartApp();
-          else if (cmd === 'quit') quitApp();
-        },
-        onExit: () => {
-          if (trayRestarts++ >= 3) return;
-          log("[tray] relance de l'icône");
-          setTimeout(() => {
-            tray = createTray();
-            updateTip(store.snapshot());
-          }, 2000);
-        },
-      });
-  let tray = APP_MODE ? createTray() : null;
+  // No icon at all (program blocked by an antivirus…): never run without anything to see.
+  const withoutTray = () => {
+    if (!hostProc && !pcOpen()) showWindow();
+    return null;
+  };
+  const createTray = () => {
+    const host = nativeHost();
+    if (!host) return withoutTray();
+    return startTray({
+      ...host,
+      labels: { open: tr('Ouvrir LoLPick', 'Open LoLPick'), reload: tr('Recharger', 'Reload'), quit: tr('Quitter LoLPick', 'Quit LoLPick') },
+      log,
+      onCommand: (cmd) => {
+        if (cmd === 'open') showWindow();
+        else if (cmd === 'reload') restartApp();
+        else if (cmd === 'quit') quitApp();
+      },
+      onExit: () => {
+        if (trayRestarts++ >= 3) return withoutTray();
+        log("[tray] relance de l'icône");
+        setTimeout(() => {
+          tray = createTray();
+          updateTip(store.snapshot());
+        }, 2000);
+      },
+    });
+  };
+  let tray = null;
+  if (APP_MODE) {
+    if (!BACKGROUND) showWindow();
+    tray = createTray();
+  }
   const updateTip = (s) => {
     const lol = s.connected
       ? tr('League connecté', 'League connected')
@@ -731,6 +801,12 @@ function start(server, portErrors) {
       return send(res, 200, await store.friends());
     }
 
+    // Favourite champions, changed from any phone: { add: { MIDDLE: [103] }, remove: {…} }
+    if (p === '/api/favorites' && req.method === 'POST') {
+      store.setApp({ favorites: favorites.change(await readBody(req)) });
+      return send(res, 200, { ok: true });
+    }
+
     // Reports from the phone (errors, ignored taps), rate limited to keep the log readable.
     if (p === '/api/clientlog' && req.method === 'POST') {
       const body = await readBody(req, 4096);
@@ -790,6 +866,12 @@ function start(server, portErrors) {
       return send(res, 200, { ok: true });
     }
 
+    if (p === '/api/update/install' && req.method === 'POST') {
+      if (!isLocal(req)) return send(res, 403, { error: 'réservé au PC' });
+      installUpdate(); // progress and result: in the live state
+      return send(res, 200, { ok: true });
+    }
+
     // Opens the download page in the PC's browser (fixed address).
     if (p === '/api/update/open' && req.method === 'POST') {
       if (!isLocal(req)) return send(res, 403, { error: 'réservé au PC' });
@@ -822,8 +904,7 @@ function start(server, portErrors) {
   server.on('error', (e) => log(`[http] ${e.message}`));
 
   log(`[app] LoLPick ${MOCK ? '(démo) ' : ''}en écoute sur le port ${port} — données : ${DATA_DIR}`);
-  if (APP_MODE) BACKGROUND || openWindow();
-  else printConsoleHelp();
+  if (!APP_MODE) printConsoleHelp();
 }
 
 async function printConsoleHelp() {

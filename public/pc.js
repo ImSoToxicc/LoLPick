@@ -98,7 +98,12 @@ function render(s) {
 
   // Exe only: new version, start with Windows.
   $('#updateCard').hidden = !app.update;
-  if (app.update) $('#updateText').textContent = t('LoLPick {0} est disponible (tu as la {1}). Quitte LoLPick, puis remplace ton fichier par le nouveau.', app.update, app.version);
+  if (app.update) {
+    const busy = app.updating !== undefined;
+    $('#updateText').textContent = app.updateError && !busy ? t(app.updateError) : t('LoLPick {0} est disponible (tu as la {1}). LoLPick la télécharge, la vérifie puis redémarre.', app.update, app.version);
+    $('#updateBtn').disabled = busy;
+    $('#updateBtn').textContent = !busy ? t('Mettre à jour') : app.updating < 100 ? t('Téléchargement… {0} %', app.updating) : t('Installation…');
+  }
   $('#autostartRow').hidden = app.autostart === undefined;
   if (!$('#autostart').disabled) $('#autostart').checked = !!app.autostart;
 
@@ -210,7 +215,8 @@ $('#copy').addEventListener('click', async () => {
   toast(t('Lien copié'), 'ok');
 });
 
-$('#updateBtn').addEventListener('click', () => fetch('/api/update/open', { method: 'POST' }).catch(() => {}));
+$('#updateBtn').addEventListener('click', () => fetch('/api/update/install', { method: 'POST' }).catch(() => {}));
+$('#updatePage').addEventListener('click', () => fetch('/api/update/open', { method: 'POST' }).catch(() => {}));
 
 $('#autostart').addEventListener('change', async (e) => {
   const box = e.target;

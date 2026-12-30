@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ImSoToxicc/LoLPick/releases/latest"><img src="https://img.shields.io/badge/version-v1.6.0-0ac8b9" alt="Version"></a>
+  <a href="https://github.com/ImSoToxicc/LoLPick/releases/latest"><img src="https://img.shields.io/badge/version-v1.7.0-0ac8b9" alt="Version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/open%20source-MIT-0b1220" alt="Open source, licence MIT"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0b1220" alt="Windows 10 et 11">
   <img src="https://img.shields.io/badge/installation-aucune-0b1220" alt="Aucune installation">
@@ -57,7 +57,8 @@
 | 🔎 | **Lancer ou annuler la recherche**, avec le chrono et le temps estimé |
 | ✅ | **Accepter la partie trouvée** : un bip (et une vibration sur Android) te prévient, et LoLPick garde l'écran du téléphone allumé pendant la recherche |
 | 🚫 | **Bannir** n'importe quel champion pas encore banni |
-| 🔒 | **Choisir ton champion** : recherche par nom, **filtre par poste**, seuls les champions jouables sont proposés. Appui long pour mettre un favori en tête |
+| 🔒 | **Choisir ton champion** : recherche par nom, **filtre par poste**, seuls les champions jouables sont proposés |
+| ⭐ | **Favoris par rôle** et **bans habituels** : appui long sur un champion, il reste en tête de liste chaque fois que tu as ce rôle. Gardés sur le PC, communs à tous tes téléphones |
 | 👀 | **Suivre toute la sélection** en direct : bans, choix des deux équipes, intentions des alliés, minuteur |
 | 🔄 | **Échanger** l'ordre de choix, le rôle ou le champion avec un allié : demander, accepter ou refuser |
 | 🎨 | Choisir ta **page de runes** et ton **skin** (chromas compris) |
@@ -84,7 +85,7 @@ Fermer la fenêtre ne coupe pas LoLPick : il reste dans la zone de notification,
 
 ## 🔍 Open source, et vérifiable
 
-**Tout est dans ce dépôt.** Pas de compte, pas de publicité, pas de télémétrie. LoLPick parle aux clients League et Riot de ton PC et aux appareils de ton réseau local. Son code fait **une seule requête sur Internet** : deux fois par jour, il lit le numéro de la dernière version [sur GitHub](server/update.js) pour te prévenir quand il y en a une nouvelle. Il n'envoie rien sur toi et ne télécharge rien ; mets `"checkUpdates": false` dans `%LOCALAPPDATA%\LoLPick\config.json` pour le désactiver.
+**Tout est dans ce dépôt.** Pas de compte, pas de publicité, pas de télémétrie. LoLPick parle aux clients League et Riot de ton PC et aux appareils de ton réseau local. Sur Internet, son code ne parle [qu'à GitHub](server/update.js) : deux fois par jour, il lit quelle est la dernière version, et il ne la télécharge **que si tu cliques sur *Mettre à jour***. Il n'envoie rien sur toi ; mets `"checkUpdates": false` dans `%LOCALAPPDATA%\LoLPick\config.json` pour le désactiver.
 
 **Le téléchargement est construit à partir de ce code, en public.** Les versions ne sont pas compilées sur l'ordinateur de quelqu'un : [GitHub Actions](.github/workflows/release.yml) construit `LoLPick.exe` à partir du code étiqueté et signe une [attestation de provenance](https://docs.github.com/fr/actions/security-for-github-actions/using-artifact-attestations). Avec [GitHub CLI](https://cli.github.com), tu peux vérifier que le fichier téléchargé vient bien d'ici :
 
@@ -101,10 +102,10 @@ L'exe **n'est pas signé** (un certificat coûte cher) : Windows SmartScreen peu
 | | |
 | --- | --- |
 | Lit | le `lockfile` ou la ligne de commande du client League (port et mot de passe de son API locale), les métadonnées du Riot Client (dossiers d'installation) |
-| Parle à | les clients League et Riot sur `127.0.0.1`, et `api.github.com` (numéro de la dernière version) |
+| Parle à | les clients League et Riot sur `127.0.0.1`, et GitHub (dernière version ; son téléchargement seulement si tu cliques sur *Mettre à jour*) |
 | Écoute | le port 8787 (ou un autre s'il est pris ou réservé par Windows) pour ton réseau local, et le mDNS pour `lolpick.local` |
-| Écrit | `%LOCALAPPDATA%\LoLPick` (réglage, journal, ses fichiers d'aide) et la clé de registre `HKCU\Software\Classes\AppUserModelId\LoLPick` (nom et icône des notifications). Seulement si tu coches la case : la valeur `LoLPick` dans `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (démarrage avec Windows) |
-| Exécute | PowerShell (icône de notification, vérification du pare-feu), le Riot Client (seulement quand tu demandes à lancer League), une fenêtre WebView2 |
+| Écrit | `%LOCALAPPDATA%\LoLPick` (réglage, favoris, journal, ses fichiers d'aide) et la clé de registre `HKCU\Software\Classes\AppUserModelId\LoLPick` (nom et icône des notifications). Seulement si tu coches la case : la valeur `LoLPick` dans `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (démarrage avec Windows) |
+| Exécute | son propre programme natif (fenêtre et icône de notification), PowerShell (vérification du pare-feu, et recherche de League s'il est installé à un endroit inhabituel), le Riot Client (seulement quand tu demandes à lancer League) |
 | Droits administrateur | seulement si tu cliques sur *Autoriser LoLPick* pour corriger une règle du pare-feu |
 
 Il ne lit ni ne modifie la mémoire ou les fichiers du jeu.
@@ -147,7 +148,7 @@ Certains antivirus se méfient de tout programme inconnu qui écoute sur le rés
 <details>
 <summary><b>Mettre à jour, et pourquoi ~90 Mo ?</b></summary>
 
-La fenêtre du PC te prévient quand une nouvelle version sort. Quitte LoLPick (clic droit sur son icône), remplace l'ancien `LoLPick.exe` par la [dernière version](https://github.com/ImSoToxicc/LoLPick/releases/latest), relance-le. Ton réglage est conservé. La taille est presque entièrement le moteur Node.js embarqué dans le fichier, pour qu'il n'y ait rien d'autre à installer.
+La fenêtre du PC te prévient quand une nouvelle version sort : clique sur *Mettre à jour*. LoLPick la télécharge depuis ce dépôt, vérifie son SHA-256, remplace son propre fichier et redémarre ; si la nouvelle version ne démarre pas, l'ancienne revient toute seule. Il ne redémarre jamais pendant une partie trouvée ou une sélection. Les versions 1.6.0 et antérieures n'ont pas ce bouton : quitte LoLPick (clic droit sur son icône) et remplace le fichier par la [dernière version](https://github.com/ImSoToxicc/LoLPick/releases/latest). Ton réglage est conservé. La taille est presque entièrement le moteur Node.js embarqué dans le fichier, pour qu'il n'y ait rien d'autre à installer.
 
 </details>
 
@@ -159,7 +160,7 @@ La fenêtre du PC te prévient quand une nouvelle version sort. Quitte LoLPick (
 
 ## 🧑‍💻 Compiler soi-même
 
-Il faut Windows, [Node.js](https://nodejs.org) 24 et [Rust](https://rustup.rs) (pour la fenêtre native ; sans lui, l'exe se rabat sur une fenêtre de navigateur).
+Il faut Windows, [Node.js](https://nodejs.org) 24 et [Rust](https://rustup.rs) (pour la fenêtre native et l'icône de notification ; sans lui, l'exe n'a pas d'icône et ouvre sa fenêtre dans un navigateur).
 
 ```bash
 npm ci
@@ -167,6 +168,7 @@ npm run demo     # client simulé (file, partie trouvée, sélection avec bots) 
 npm start        # vrai client, en console
 npm run app      # comme l'exe : fenêtre PC + icône de notification
 npm run build    # -> dist/LoLPick.exe
+npm test         # tests automatiques, avec un client simulé
 ```
 
 | Chemin | Rôle |
@@ -178,13 +180,15 @@ npm run build    # -> dist/LoLPick.exe
 | `server/launcher.js` | lance League via le Riot Client, ouvre la fenêtre PC |
 | `server/lan.js`, `mdns.js` | contrôle du réseau local, `lolpick.local` |
 | `server/firewall.js`, `tray.js`, `autostart.js`, `winpaths.js` | pare-feu Windows, icône de notification, démarrage avec Windows, chemins Windows/Riot |
-| `server/update.js` | avis de nouvelle version |
+| `server/favorites.js` | champions favoris par rôle, bans habituels |
+| `server/update.js` | avis de nouvelle version, mise à jour en un clic |
 | `server/mock.js` | client simulé du mode démo |
 | `public/` | interface téléphone (`app.js`) et fenêtre PC (`pc.js`), textes français et anglais (`i18n.js`), sans framework |
-| `native/window/` | fenêtre WebView2 sans cadre en Rust (tao + wry) |
+| `native/window/` | programme natif en Rust : fenêtre WebView2 sans cadre (tao + wry), icône de notification |
+| `test/` | tests automatiques : état, actions, sécurité, mises à jour, traductions, partie complète en démo, exe compilé |
 | `scripts/` | compilation de l'exe et publication |
 
-**Publier** (mainteneur) : augmenter `version` dans `package.json`, mettre à jour le badge de version des deux README, commiter, pousser, puis `npm run release -- notes.md`. Le script vérifie le dépôt, pousse l'étiquette, attend que GitHub Actions compile et publie, puis contrôle le téléchargement public.
+**Publier** (mainteneur) : augmenter `version` dans `package.json`, mettre à jour le badge de version des deux README, commiter, pousser, puis `npm run release -- notes.md`. Le script vérifie le dépôt, pousse l'étiquette, attend que GitHub Actions compile, teste et publie (un test en échec ne publie rien), puis contrôle le téléchargement public.
 
 Le code est commenté en anglais.
 

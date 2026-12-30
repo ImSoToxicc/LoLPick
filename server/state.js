@@ -41,6 +41,8 @@ export const SWAPS = {
   position: ['positionSwaps', 'position-swap'],
 };
 
+const myChampion = (session) => session?.myTeam.find((c) => c.cellId === session.localPlayerCellId)?.championId || 0;
+
 const blank = () => ({
   connected: false,
   phase: 'None',
@@ -193,7 +195,11 @@ export class StateStore extends EventEmitter {
     if (result === undefined || mySeq < (this.applied[name] || 0) || !this.lcu.connected) return;
     this.applied[name] = mySeq;
     delete this.failures[name];
-    if (name === 'session') this._startCountdown(result[0][1]);
+    if (name === 'session') {
+      this._startCountdown(result[0][1]);
+      // Another champion (picked, swapped): its skins, without waiting for the next reload.
+      if (myChampion(result[0][1]) !== myChampion(this.s.session)) this.refresh('skins');
+    }
     for (const [key, value] of result) this._set(key, value);
     if (name === 'phase') this._afterPhase(result[0][1]);
   }

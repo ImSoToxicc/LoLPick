@@ -3,7 +3,10 @@
 // window.ipc.postMessage("drag" | "minimize" | "close"). Fixed size (no resizing).
 // LoLPick (Node) starts it and writes to its stdin: "show" (bring to front) or "close".
 // If stdin closes (LoLPick stopped), the window closes too.
+// With --tray the same program shows the notification area icon instead (tray.rs).
 #![windows_subsystem = "windows"]
+
+mod tray;
 
 use std::io::BufRead;
 use std::path::PathBuf;
@@ -29,6 +32,13 @@ fn arg(name: &str) -> Option<String> {
 }
 
 fn main() -> wry::Result<()> {
+    if std::env::args().any(|a| a == "--tray") {
+        if let Err(e) = tray::run(arg) {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     let url = arg("--url").unwrap_or_else(|| "http://localhost:8787/pc.html".into());
     let data_dir = arg("--data-dir").map(PathBuf::from);
     let icon = arg("--icon").and_then(|p| Icon::from_path(p, None).ok());

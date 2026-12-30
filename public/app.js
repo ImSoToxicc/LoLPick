@@ -46,13 +46,6 @@ const roleSvg = (r) => `<svg viewBox="0 0 34 34">${ROLE_SVG[(r || 'UNSELECTED').
 const roleIco = (r) => `<span class="role-ico">${roleSvg(r)}</span>`;
 const POS_TO_ROLE = { top: 'TOP', jungle: 'JUNGLE', middle: 'MIDDLE', bottom: 'BOTTOM', utility: 'UTILITY' };
 
-const store = {
-  get favs() {
-    try { return new Set(JSON.parse(localStorage.getItem('lolpick.favs') || '[]')); } catch { return new Set(); }
-  },
-  set favs(set) { localStorage.setItem('lolpick.favs', JSON.stringify([...set])); },
-};
-
 // ---------------------------------------------------------------------------------------
 // UI helpers
 // ---------------------------------------------------------------------------------------
@@ -444,6 +437,7 @@ const cs = {
   pos: null, // position filter (TOP…UTILITY), like the client; null = all
   tiles: new Map(),
   gridVersion: -1,
+  favs: null, // favourites the grid is sorted by
   lastTurnKey: null,
   pending: null, // { actionId, championId, at }: hover sent, not yet confirmed by the client
 };
@@ -575,6 +569,7 @@ screens.cs = {
         <div class="picker-head"><h2 id="pickerTitle">Champions</h2><span class="planned" id="pickerPlanned"></span></div>
         <div class="search"><input id="csSearch" type="search" placeholder="${t('Rechercher un champion…')}" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"></div>
         <div class="pos-filter" id="posFilter"></div>
+        <p class="fav-hint" id="favHint" hidden></p>
         <div class="grid" id="grid"></div>
       </section>
       <div class="bottom-bar action-bar" id="csActionWrap" hidden><div class="bottom-inner" id="csAction">
@@ -584,13 +579,14 @@ screens.cs = {
       </div></div>`;
     cs.tiles.clear();
     cs.gridVersion = -1;
+    cs.favs = null;
     const input = $('#csSearch');
     input.value = cs.query;
     input.addEventListener('input', () => { cs.query = input.value; applyGridFilter(); });
     input.addEventListener('focus', () => setTimeout(() => $('#picker')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 250));
     input.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter') return;
-      const first = [...cs.tiles.values()].find((t) => !t.classList.contains('hide') && !t.classList.contains('off'));
+      const first = $('#grid').querySelector('.tile:not(.hide):not(.off)');
       if (first) { input.blur(); onChampTap(Number(first.dataset.id)); }
     });
     renderPosFilter();
@@ -766,14 +762,14 @@ function buildGrid() {
   if (!grid || (cs.gridVersion === STATIC.version && cs.tiles.size)) return;
   cs.gridVersion = STATIC.version;
   cs.tiles.clear();
+  cs.favs = null;
   renderPosFilter(); // the position row depends on the loaded data
-  const favs = store.favs;
-  const list = [...STATIC.champions].sort((a, b) => (favs.has(b.id) - favs.has(a.id)) || a.name.localeCompare(b.name));
+  const list = [...STATIC.champions].sort((a, b) => a.name.localeCompare(b.name));
   grid.innerHTML = list.length ? '' : `<div class="grid-empty">${t('Chargement des champions…')}</div>`;
   const frag = document.createDocumentFragment();
   for (const c of list) {
     const b = document.createElement('button');
-    b.className = 'tile' + (favs.has(c.id) ? ' fav' : '');
+    b.className = 'tile';
     b.dataset.act = 'champ';
     b.dataset.id = c.id;
     b.dataset.search = norm(c.name) + ' ' + norm(c.alias);
@@ -805,7 +801,25 @@ function applyGridFilter() {
   if (empty) empty.hidden = shown > 0;
 }
 
+// Favourites: one list per role, and one for bans (kept on the PC).
+const favList = (d) => (d.mode === 'ban' ? 'BAN' : POS_TO_ROLE[d.myCell?.position] || 'ANY');
+
+// Favourites of the current list first, in the order they were added, then everyone by name.
+function sortTiles(d, s) {
+  const list = favList(d);
+  const favs = s.app?.favorites?.[list] || [];
+  const key = `${list} ${favs}`;
+  if (cs.favs === key || !cs.tiles.size) return;
+  cs.favs = key;
+  for (const [id, t] of cs.tiles) t.classList.toggle('fav', favs.includes(id));
+  $('#grid').prepend(...new Set([...favs.map((id) => cs.tiles.get(id)).filter(Boolean), ...cs.tiles.values()]));
+  const hint = $('#favHint');
+  hint.hidden = favs.length > 0;
+  hint.textContent = list === 'BAN' ? t('★ Appui long sur un champion : tes bans habituels restent en tête') : t('★ Appui long sur un champion : tes favoris restent en tête ({0})', list === 'ANY' ? t('sans rôle') : ROLE_NAMES[list]);
+}
+
 function updateTiles(d, s) {
+  sortTiles(d, s);
   const sel = selectedFor(d);
   for (const [id, t] of cs.tiles) {
     t.classList.toggle('off', !isAvailable(id, d.mode, d, s));
@@ -865,17 +879,40 @@ function onChampTap(id) {
   }
 }
 
-function toggleFav(id) {
-  const favs = store.favs;
-  if (favs.has(id)) favs.delete(id);
-  else favs.add(id);
-  store.favs = favs;
-  cs.tiles.get(id)?.classList.toggle('fav', favs.has(id));
-  toast(favs.has(id) ? t('★ {0} ajouté aux favoris', champName(id)) : t('{0} retiré des favoris', champName(id)));
-  // Reorder: favourites first.
-  cs.gridVersion = -1;
-  buildGrid();
-  if (screens.cs.d && S) updateTiles(screens.cs.d, S);
+async function saveFavorites(change) {
+  const r = await fetchWithin(5000, '/api/favorites', { method: 'POST', body: JSON.stringify(change) });
+  if (!r.ok) throw new Error(t(r.body.error || `Erreur ${r.status}`));
+}
+
+async function toggleFav(id) {
+  const d = screens.cs.d;
+  if (!d?.mode) return;
+  const list = favList(d);
+  const on = !S?.app?.favorites?.[list]?.includes(id);
+  try {
+    await saveFavorites({ [on ? 'add' : 'remove']: { [list]: [id] } }); // the grid follows the live state
+    const what = list === 'BAN' ? (on ? '★ {0} ajouté à tes bans habituels' : '{0} retiré de tes bans habituels') : on ? '★ {0} ajouté aux favoris' : '{0} retiré des favoris';
+    toast(t(what, champName(id)));
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+}
+
+// Up to version 1.6 favourites had no role and lived in this browser: sent once to the PC, each
+// under the roles its champion is played in.
+async function moveOldFavorites() {
+  const old = localStorage.getItem('lolpick.favs');
+  if (!old || !STATIC.champions.length) return;
+  const add = { ANY: [] };
+  try {
+    for (const id of JSON.parse(old)) {
+      for (const list of ['ANY', ...(champById.get(id)?.positions || [])]) (add[list] ||= []).push(id);
+    }
+    await saveFavorites({ add });
+    localStorage.removeItem('lolpick.favs');
+  } catch {
+    /* tried again next time */
+  }
 }
 
 // Sheets that follow the live state while they are open.
@@ -1102,6 +1139,7 @@ async function loadStatic(version) {
     STATIC.champions.forEach((c) => champById.set(c.id, c));
     STATIC.spells.forEach((sp) => spellById.set(sp.id, sp));
     STATIC.queues.forEach((q) => queueById.set(q.id, q));
+    moveOldFavorites();
     if (current) {
       // Force a full re-render with the names and icons.
       current = null;
