@@ -1,6 +1,6 @@
 {
   "name": "lolpick",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "private": true,
   "description": "Phone remote control for the League of Legends client (queue, ready check, champion select) through its local API.",
   "type": "module",

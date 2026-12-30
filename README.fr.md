@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ImSoToxicc/LoLPick/releases/latest"><img src="https://img.shields.io/badge/version-v1.5.0-0ac8b9" alt="Version"></a>
+  <a href="https://github.com/ImSoToxicc/LoLPick/releases/latest"><img src="https://img.shields.io/badge/version-v1.6.0-0ac8b9" alt="Version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/open%20source-MIT-0b1220" alt="Open source, licence MIT"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0b1220" alt="Windows 10 et 11">
   <img src="https://img.shields.io/badge/installation-aucune-0b1220" alt="Aucune installation">
@@ -29,16 +29,21 @@
 
 <table align="center">
   <tr>
-    <td align="center"><img src="docs/salon.jpg" width="230" alt="Choix du mode et des rôles"><br><sub><b>Mode de jeu et rôles</b></sub></td>
-    <td align="center"><img src="docs/partie-trouvee.jpg" width="230" alt="Partie trouvée"><br><sub><b>Partie trouvée</b></sub></td>
-    <td align="center"><img src="docs/ban.jpg" width="230" alt="Bannir un champion"><br><sub><b>Ban</b></sub></td>
+    <td align="center"><img src="docs/fr/launch.jpg" width="190" alt="Lancer League à distance"><br><sub><b>Lancer League à distance</b></sub></td>
+    <td align="center"><img src="docs/fr/lobby.jpg" width="190" alt="Mode de jeu, rôles et groupe"><br><sub><b>Rôles et groupe</b></sub></td>
+    <td align="center"><img src="docs/fr/ready.jpg" width="190" alt="Partie trouvée"><br><sub><b>Partie trouvée</b></sub></td>
+    <td align="center"><img src="docs/fr/ban.jpg" width="190" alt="Bannir un champion"><br><sub><b>Ban</b></sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/choix.jpg" width="230" alt="Choisir son champion"><br><sub><b>Choix du champion</b></sub></td>
-    <td align="center"><img src="docs/composition.jpg" width="230" alt="Composition finale"><br><sub><b>Composition finale</b></sub></td>
-    <td align="center"><img src="docs/accueil.jpg" width="230" alt="Lancer League à distance"><br><sub><b>Lancer League à distance</b></sub></td>
+    <td align="center"><img src="docs/fr/pick.jpg" width="190" alt="Choisir son champion"><br><sub><b>Choix du champion</b></sub></td>
+    <td align="center"><img src="docs/fr/swap.jpg" width="190" alt="Demande d'échange d'un allié"><br><sub><b>Échanges</b></sub></td>
+    <td align="center"><img src="docs/fr/skin.jpg" width="190" alt="Choisir un skin"><br><sub><b>Skins et runes</b></sub></td>
+    <td align="center"><img src="docs/fr/final.jpg" width="190" alt="Composition finale"><br><sub><b>Composition finale</b></sub></td>
   </tr>
 </table>
+
+> [!NOTE]
+> L'interface est en **français et en anglais** : elle suit la langue du téléphone, et un bouton en haut permet d'en changer. Les noms des champions, sorts, runes et files viennent de ton client League, dans sa langue.
 
 ---
 
@@ -48,11 +53,14 @@
 | :---: | --- |
 | 🚀 | **Lancer League** à distance, même si le Riot Client est fermé, sans cliquer sur « Jouer » |
 | 🎮 | **Choisir le mode de jeu** et tes **deux rôles** |
+| 👥 | **Inviter tes amis** en ligne, et **accepter ou refuser** les invitations reçues |
 | 🔎 | **Lancer ou annuler la recherche**, avec le chrono et le temps estimé |
 | ✅ | **Accepter la partie trouvée** : un bip (et une vibration sur Android) te prévient, et LoLPick garde l'écran du téléphone allumé pendant la recherche |
 | 🚫 | **Bannir** n'importe quel champion pas encore banni |
 | 🔒 | **Choisir ton champion** : recherche par nom, **filtre par poste**, seuls les champions jouables sont proposés. Appui long pour mettre un favori en tête |
 | 👀 | **Suivre toute la sélection** en direct : bans, choix des deux équipes, intentions des alliés, minuteur |
+| 🔄 | **Échanger** l'ordre de choix, le rôle ou le champion avec un allié : demander, accepter ou refuser |
+| 🎨 | Choisir ta **page de runes** et ton **skin** (chromas compris) |
 | ✨ | Changer tes **sorts d'invocateur**, utiliser le **banc et la relance** en ARAM |
 | 🔁 | **Rejouer** en un appui |
 
@@ -68,15 +76,15 @@ Prépare ton ban ou ton champion à l'avance : LoLPick le survole dès que ton t
 > Le téléphone te propose ensuite l'adresse **`lolpick.local:8787`**. Ajoute-la à ton écran d'accueil : elle reste valable quand ta box change l'adresse du PC.
 
 <p align="center">
-  <img src="docs/fenetre-pc.png" width="420" alt="Fenêtre LoLPick sur le PC">
+  <img src="docs/fr/pc.png" width="420" alt="Fenêtre LoLPick sur le PC">
   <br><sub>La fenêtre sur le PC : état de League, QR code et téléphones connectés</sub>
 </p>
 
-Fermer la fenêtre ne coupe pas LoLPick : il reste dans la zone de notification, à côté de l'horloge (sous Windows 11, parfois derrière la flèche `^`). Clic sur l'icône pour rouvrir, clic droit → *Quitter LoLPick* pour l'arrêter. Pour lancer le jeu à distance, coche « Rester connecté » dans le Riot Client.
+Fermer la fenêtre ne coupe pas LoLPick : il reste dans la zone de notification, à côté de l'horloge (sous Windows 11, parfois derrière la flèche `^`). Clic sur l'icône pour rouvrir, clic droit → *Quitter LoLPick* pour l'arrêter. Coche **Démarrer LoLPick avec Windows** dans la fenêtre si tu veux l'avoir toujours prêt : il démarre alors avec sa seule icône. Pour lancer le jeu à distance, coche « Rester connecté » dans le Riot Client.
 
 ## 🔍 Open source, et vérifiable
 
-**Tout est dans ce dépôt.** Pas de compte, pas de publicité, pas de télémétrie : le code de LoLPick ne fait aucune requête sur Internet. Il ne parle qu'aux clients League et Riot de ton PC et aux appareils de ton réseau local.
+**Tout est dans ce dépôt.** Pas de compte, pas de publicité, pas de télémétrie. LoLPick parle aux clients League et Riot de ton PC et aux appareils de ton réseau local. Son code fait **une seule requête sur Internet** : deux fois par jour, il lit le numéro de la dernière version [sur GitHub](server/update.js) pour te prévenir quand il y en a une nouvelle. Il n'envoie rien sur toi et ne télécharge rien ; mets `"checkUpdates": false` dans `%LOCALAPPDATA%\LoLPick\config.json` pour le désactiver.
 
 **Le téléchargement est construit à partir de ce code, en public.** Les versions ne sont pas compilées sur l'ordinateur de quelqu'un : [GitHub Actions](.github/workflows/release.yml) construit `LoLPick.exe` à partir du code étiqueté et signe une [attestation de provenance](https://docs.github.com/fr/actions/security-for-github-actions/using-artifact-attestations). Avec [GitHub CLI](https://cli.github.com), tu peux vérifier que le fichier téléchargé vient bien d'ici :
 
@@ -93,9 +101,9 @@ L'exe **n'est pas signé** (un certificat coûte cher) : Windows SmartScreen peu
 | | |
 | --- | --- |
 | Lit | le `lockfile` ou la ligne de commande du client League (port et mot de passe de son API locale), les métadonnées du Riot Client (dossiers d'installation) |
-| Parle à | les clients League et Riot sur `127.0.0.1` |
-| Écoute | le port 8787 (ou le suivant libre) pour ton réseau local, et le mDNS pour `lolpick.local` |
-| Écrit | `%LOCALAPPDATA%\LoLPick` (réglage, journal, ses fichiers d'aide) et la clé de registre `HKCU\Software\Classes\AppUserModelId\LoLPick` (nom et icône des notifications) |
+| Parle à | les clients League et Riot sur `127.0.0.1`, et `api.github.com` (numéro de la dernière version) |
+| Écoute | le port 8787 (ou un autre s'il est pris ou réservé par Windows) pour ton réseau local, et le mDNS pour `lolpick.local` |
+| Écrit | `%LOCALAPPDATA%\LoLPick` (réglage, journal, ses fichiers d'aide) et la clé de registre `HKCU\Software\Classes\AppUserModelId\LoLPick` (nom et icône des notifications). Seulement si tu coches la case : la valeur `LoLPick` dans `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (démarrage avec Windows) |
 | Exécute | PowerShell (icône de notification, vérification du pare-feu), le Riot Client (seulement quand tu demandes à lancer League), une fenêtre WebView2 |
 | Droits administrateur | seulement si tu cliques sur *Autoriser LoLPick* pour corriger une règle du pare-feu |
 
@@ -106,7 +114,7 @@ Il ne lit ni ne modifie la mémoire ou les fichiers du jeu.
 - **Pas de mot de passe, volontairement** : tout appareil du même réseau peut ouvrir la page et piloter le client. Très bien à la maison ; ne le laisse pas tourner sur un réseau partagé (Wi-Fi public, LAN party, colocation).
 - **Réseau local uniquement** : les connexions venant d'autres adresses sont refusées, et la règle de pare-feu créée par LoLPick est limitée au sous-réseau local.
 - **Un site web ne peut pas le piloter à ton insu** : les requêtes venant d'une autre origine sont refusées, la page ne peut pas être intégrée dans une autre, et seuls les noms d'hôte locaux sont acceptés (ce qui bloque le « DNS rebinding »).
-- **Liste blanche** : seules les actions de [`server/actions.js`](server/actions.js) (plus le lancement de League) existent ; LoLPick n'est pas un proxy ouvert vers le client. L'arrêter, le recharger ou toucher au pare-feu n'est possible que depuis le PC.
+- **Liste blanche** : seules les actions de [`server/actions.js`](server/actions.js) (plus le lancement de League) existent ; LoLPick n'est pas un proxy ouvert vers le client. L'arrêter, le recharger, le lancer avec Windows ou toucher au pare-feu n'est possible que depuis le PC.
 
 Une faille ? [Ouvre un ticket](https://github.com/ImSoToxicc/LoLPick/issues).
 
@@ -124,7 +132,7 @@ Clique sur **Informations complémentaires**, puis **Exécuter quand même**. So
 
 - Le téléphone doit être sur **le même Wi-Fi** que le PC : pas en 4G/5G, pas sur un Wi-Fi invité.
 - Si la fenêtre LoLPick affiche un encadré **Pare-feu Windows**, clique sur **Autoriser LoLPick** et accepte la demande de Windows. La règle est liée à l'emplacement de l'exe : refais-la si tu déplaces le fichier.
-- Si `lolpick.local` ne répond pas, utilise l'adresse en chiffres affichée dans la fenêtre. S'il y en a plusieurs (VPN, WSL…), survole l'adresse pour les voir et prends celle en `192.168.x.x`.
+- Si `lolpick.local` ne répond pas, ou si deux PC de la maison ont LoLPick (un seul garde ce nom), utilise l'adresse en chiffres affichée dans la fenêtre. S'il y en a plusieurs (VPN, WSL…), survole l'adresse pour les voir et prends celle en `192.168.x.x`.
 - Un antivirus avec son propre pare-feu peut bloquer LoLPick : autorise-le dans ses réglages.
 
 </details>
@@ -139,7 +147,7 @@ Certains antivirus se méfient de tout programme inconnu qui écoute sur le rés
 <details>
 <summary><b>Mettre à jour, et pourquoi ~90 Mo ?</b></summary>
 
-Quitte LoLPick (clic droit sur son icône), remplace l'ancien `LoLPick.exe` par la [dernière version](https://github.com/ImSoToxicc/LoLPick/releases/latest), relance-le. Ton réglage est conservé. La taille est presque entièrement le moteur Node.js embarqué dans le fichier, pour qu'il n'y ait rien d'autre à installer.
+La fenêtre du PC te prévient quand une nouvelle version sort. Quitte LoLPick (clic droit sur son icône), remplace l'ancien `LoLPick.exe` par la [dernière version](https://github.com/ImSoToxicc/LoLPick/releases/latest), relance-le. Ton réglage est conservé. La taille est presque entièrement le moteur Node.js embarqué dans le fichier, pour qu'il n'y ait rien d'autre à installer.
 
 </details>
 
@@ -169,9 +177,10 @@ npm run build    # -> dist/LoLPick.exe
 | `server/actions.js` | actions autorisées depuis le téléphone |
 | `server/launcher.js` | lance League via le Riot Client, ouvre la fenêtre PC |
 | `server/lan.js`, `mdns.js` | contrôle du réseau local, `lolpick.local` |
-| `server/firewall.js`, `tray.js`, `winpaths.js` | pare-feu Windows, icône de notification, chemins Windows/Riot |
+| `server/firewall.js`, `tray.js`, `autostart.js`, `winpaths.js` | pare-feu Windows, icône de notification, démarrage avec Windows, chemins Windows/Riot |
+| `server/update.js` | avis de nouvelle version |
 | `server/mock.js` | client simulé du mode démo |
-| `public/` | interface téléphone (`app.js`) et fenêtre PC (`pc.js`), sans framework |
+| `public/` | interface téléphone (`app.js`) et fenêtre PC (`pc.js`), textes français et anglais (`i18n.js`), sans framework |
 | `native/window/` | fenêtre WebView2 sans cadre en Rust (tao + wry) |
 | `scripts/` | compilation de l'exe et publication |
 
@@ -183,7 +192,7 @@ Le code est commenté en anglais.
 
 [MIT](LICENSE). Construit avec [Node.js](https://nodejs.org), [ws](https://github.com/websockets/ws), [node-qrcode](https://github.com/soldair/node-qrcode), [multicast-dns](https://github.com/mafintosh/multicast-dns), [tao](https://github.com/tauri-apps/tao) et [wry](https://github.com/tauri-apps/wry), chacun sous sa propre licence.
 
-Les icônes de poste de `public/app.js`, et les illustrations de champions et de sorts visibles sur les captures, appartiennent à Riot Games et ne sont **pas** couvertes par la licence MIT.
+Les icônes de poste de `public/app.js`, et les illustrations de champions, skins, sorts et runes visibles sur les captures, appartiennent à Riot Games et ne sont **pas** couvertes par la licence MIT.
 
 LoLPick utilise l'API locale du client League, que Riot ne prend pas officiellement en charge pour les outils tiers : utilisation à tes risques.
 
